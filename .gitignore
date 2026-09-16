@@ -1,0 +1,14 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 运行时产物
+log/
+*.log
+
+# 本地私密配置（含群号/QQ/token，勿提交）
+config.json
+
+# 内部资料
+doc/

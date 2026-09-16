@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""小小回复文本解析"""
+
+import re
+from dataclasses import dataclass
+from datetime import timedelta
+
+
+@dataclass
+class DailyStatus:
+    state: str = "未知"          # 闭关中 / 宗门闭关中 / 空闲中
+    signed: bool = False
+    pill_done: bool = False
+    sect_left: int = 0
+    bounty_left: int = 0
+    realm_done: bool = False     # 探索秘境：今日已探
+
+
+@dataclass
+class BountyTask:
+    idx: int      # 悬赏壹=1 贰=2 叁=3
+    rate: int     # 成功率 %
+    reward: int   # 基础修为奖励
+
+
+def parse_daily(text: str) -> DailyStatus:
+    st = DailyStatus()
+    m = re.search(r"当前状态[：:]\s*(\S+)", text)
+    if m:
+        st.state = m.group(1).strip()
+    st.signed = "✅ 修仙签到" in text
+    st.pill_done = "✅ 宗门丹药领取" in text
+    m = re.search(r"宗门任务[：:]\s*剩\s*(\d+)\s*/\s*4", text)
+    if m:
+        st.sect_left = int(m.group(1))
+    m = re.search(r"悬赏令刷新[：:]\s*剩\s*(\d+)\s*/\s*3", text)
+    if m:
+        st.bounty_left = int(m.group(1))
+    st.realm_done = bool(re.search(r"✅\s*探索秘境/探索秘域[：:]\s*今日已探", text))
+    return st
+
+
+def daily_summary(st: DailyStatus) -> str:
+    return (
+        f"状态={st.state} 签到={'✅' if st.signed else '❌'} "
+        f"丹药={'✅' if st.pill_done else '❌'} "
+        f"宗门任务剩={st.sect_left}/4 悬赏剩={st.bounty_left}/3 "
+        f"秘境={'✅' if st.realm_done else '❌'}"
+    )
+
+
+# 宗门任务类型（任务名在【】中，字段名可能为「当前任务」或「当前接取」）
+TASK_TYPES = ("除魔令", "宗门密令", "九转仙丹", "坊市通告", "仗义疏财")
+
+
+def parse_task_type(text: str):
+    """返回任务类型名；未识别返回 None"""
+    for t in TASK_TYPES:
+        if f"【{t}】" in text:
+            return t
+    return None
+
+
+def parse_bounty_list(text: str):
+    """解析「🌠·天机悬赏令🌠」任务列表 → [BountyTask]"""
+    tasks = []
+    marks = list(re.finditer(r"悬赏([壹贰叁])[·•・]", text))
+    num_map = {"壹": 1, "贰": 2, "叁": 3}
+    for i, m in enumerate(marks):
+        seg = text[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(text)]
+        r_rate = re.search(r"成功率[：:]\s*(\d+)\s*%", seg)
+        r_reward = re.search(r"基础奖励\s*(\d+)\s*修为", seg)
+        if r_rate and r_reward:
+            tasks.append(
+                BountyTask(num_map[m.group(1)], int(r_rate.group(1)), int(r_reward.group(1)))
+            )
+    return tasks
+
+
+def parse_minutes(text: str):
+    """「预计时间：5.0分钟（原10分钟）」→ 5.0"""
+    m = re.search(r"预计时间[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
+    return float(m.group(1)) if m else None
+
+
+def parse_cooldown_seconds(text: str):
+    """「时间还没到，还有 58 秒」→ 58"""
+    m = re.search(r"还有\s*(\d+)\s*秒", text)
+    return int(m.group(1)) if m else 60
+
+
+def _parse_cooldown_line(text: str, name: str):
+    """解析日常清单中冷却类任务行 → ("ready"|"cooldown"|None, timedelta|None)
+    格式示例：
+      ✅ 游历感悟：可外出游历
+      ⏳ 游历感悟：约 46小时23分后可游历
+      ⏳ 灵田收取：成长中，还需 24.0 小时
+    """
+    m = re.search(rf"[✅⏳❌]\s*{name}[：:][^\n]*", text)
+    if not m:
+        return None, None
+    line = m.group(0)
+    if name == "游历感悟" and "可外出游历" in line:
+        return "ready", None
+    if name in ("灵田收取",) and ("成长中" not in line and "还需" not in line):
+        return "ready", None
+    h = re.search(r"(\d+(?:\.\d+)?)\s*小时", line)
+    mi = re.search(r"(\d+)\s*分", line)
+    if h or mi:
+        td = timedelta(
+            hours=float(h.group(1)) if h else 0,
+            minutes=int(mi.group(1)) if mi else 0,
+        )
+        return "cooldown", td
+    return None, None
+
+
+def parse_youlai(text: str):
+    """游历感悟行 → ("ready"|"cooldown"|None, timedelta|None)"""
+    return _parse_cooldown_line(text, "游历感悟")
+
+
+def parse_farm(text: str):
+    """灵田收取行 → ("ready"|"cooldown"|None, timedelta|None)"""
+    return _parse_cooldown_line(text, "灵田收取")
