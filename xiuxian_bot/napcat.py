@@ -118,7 +118,7 @@ class NapCat:
                          user_id, at_me,
                          json.dumps(msg, ensure_ascii=False)[:150], text[:50])
         if text or at_me:
-            await self.on_group_message(text, user_id, at_me)
+            await self.on_group_message(text, user_id, at_me, data)
 
     async def send_group(self, text: str):
         """限速发送群消息（防止发送过快触发游戏验证），并校验 NapCat 回执"""
