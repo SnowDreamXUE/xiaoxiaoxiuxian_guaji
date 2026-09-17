@@ -14,6 +14,8 @@ class DailyStatus:
     sect_left: int = 0
     bounty_left: int = 0
     realm_done: bool = False     # 探索秘境：今日已探
+    bounty_in_progress: bool = False  # 当前正在进行悬赏令
+    realm_in_progress: bool = False   # 当前正在探索秘境
 
 
 @dataclass
@@ -33,10 +35,12 @@ def parse_daily(text: str) -> DailyStatus:
     m = re.search(r"宗门任务[：:]\s*剩\s*(\d+)\s*/\s*4", text)
     if m:
         st.sect_left = int(m.group(1))
-    m = re.search(r"悬赏令刷新[：:]\s*剩\s*(\d+)\s*/\s*3", text)
+    m = re.search(r"悬赏令(?:刷新|结算)[：:]\s*剩\s*(\d+)\s*/\s*3", text)
     if m:
         st.bounty_left = int(m.group(1))
     st.realm_done = bool(re.search(r"✅\s*探索秘境/探索秘域[：:]\s*今日已探", text))
+    st.bounty_in_progress = st.state.startswith("悬赏令")
+    st.realm_in_progress = st.state.startswith("探索秘境")
     return st
 
 

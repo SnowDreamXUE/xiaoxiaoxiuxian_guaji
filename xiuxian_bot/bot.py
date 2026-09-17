@@ -28,6 +28,10 @@ CAPTCHA_KEYS = ("请点击图中第", "表情对应的按钮")
 # 验证码待处理窗口：此期间拦截所有指令发送，等待人工点击
 CAPTCHA_BLOCK_SECONDS = 600
 
+# 重启后恢复进行中的长任务时，结束通知可能在脚本离线期间丢失；超时后尝试直接结算
+BOUNTY_RESUME_TIMEOUT = 60 * 60
+REALM_RESUME_TIMEOUT = 4 * 60 * 60
+
 # 坊市监控：巡查间隔与活跃时段（0:00–9:00 静默，9:00–24:00 巡查）
 MARKET_INTERVAL = 480
 MARKET_ACTIVE_START = 9 * 60      # 09:00
@@ -335,13 +339,28 @@ class XiuxianBot:
                     self.bounty_done_q, timeout=minutes * 60 + 120)
             except asyncio.TimeoutError:
                 logger.warning("超时未收到结束提醒，尝试直接结算")
-            r = await self.cmd("悬赏令结算")
-            if "任务达成" in r:
-                m = re.search(r"增加修为(\d+)", r)
-                logger.info("悬赏令结算完成 ✔ 增加修为 %s", m.group(1) if m else "?")
-            else:
-                logger.error("悬赏令结算异常（可能任务失败），原样记录：%s", r[:150])
+            await self._settle_bounty()
             state = "空闲中"
+
+    async def _settle_bounty(self):
+        """执行悬赏令结算并记录结果。"""
+        r = await self.cmd("悬赏令结算")
+        if "任务达成" in r:
+            m = re.search(r"增加修为(\d+)", r)
+            logger.info("悬赏令结算完成 ✔ 增加修为 %s", m.group(1) if m else "?")
+        else:
+            logger.error("悬赏令结算异常（可能任务失败），原样记录：%s", r[:150])
+
+    async def _resume_active_bounty(self):
+        """重启恢复进行中的悬赏令：等待结束通知后结算。"""
+        logger.warning("检测到悬赏令进行中，恢复等待结束通知")
+        try:
+            await self.wait_task_completion(
+                self.bounty_done_q, timeout=BOUNTY_RESUME_TIMEOUT)
+        except asyncio.TimeoutError:
+            logger.warning("恢复悬赏令等待超时，尝试直接结算")
+        await self._settle_bounty()
+        logger.info("重启恢复悬赏令处理完成；任务开始前的闭关状态未知，保持当前状态")
 
     # ---------- 冷却类任务：灵田收取 / 游历感悟 ----------
 
@@ -416,7 +435,16 @@ class XiuxianBot:
     async def explore_secret_realm(self):
         """秘境探索入口（指令阶段串行，探索等待阶段让出操作锁）"""
         async with self.op_lock:
-            await self._explore_secret_realm()
+            r = await self.cmd("日常")
+            st = parse_daily(r)
+            if st.bounty_in_progress:
+                await self._resume_active_bounty()
+            elif st.realm_in_progress:
+                await self._resume_active_secret_realm()
+            elif st.realm_done:
+                logger.info("今日秘境已探索，跳过重复探索")
+            else:
+                await self._explore_secret_realm(st)
 
     async def _explore_secret_realm(
             self, status: DailyStatus = None, original_state: str = None):
@@ -451,6 +479,18 @@ class XiuxianBot:
         logger.info("秘境结算：%s", r[:100])
         await self._restore_seclusion(original_state)
 
+    async def _resume_active_secret_realm(self):
+        """重启恢复进行中的秘境：等待结束通知后结算。"""
+        logger.warning("检测到秘境探索进行中，恢复等待结束通知")
+        try:
+            await self.wait_task_completion(
+                self.realm_done_q, timeout=REALM_RESUME_TIMEOUT)
+        except asyncio.TimeoutError:
+            logger.warning("恢复秘境等待超时，尝试直接结算")
+        r = await self.cmd("秘境结算")
+        logger.info("重启恢复秘境结算：%s", r[:100])
+        logger.info("重启恢复秘境处理完成；任务开始前的闭关状态未知，保持当前状态")
+
     async def _restore_seclusion(self, original_state: str):
         """按原状态恢复闭关"""
         if original_state == "闭关中":
@@ -467,6 +507,12 @@ class XiuxianBot:
             r = await self.cmd("日常")
             st = parse_daily(r)
             logger.info("晚间状态：%s", daily_summary(st))
+            if st.bounty_in_progress:
+                await self._resume_active_bounty()
+                return
+            if st.realm_in_progress:
+                await self._resume_active_secret_realm()
+                return
             four_done = (st.signed and st.pill_done
                          and st.sect_left == 0 and st.bounty_left == 0)
             if four_done and st.realm_done:
@@ -577,6 +623,14 @@ class XiuxianBot:
         st = parse_daily(r)
         logger.info("当前状态：%s", daily_summary(st))
         original_state = st.state
+
+        # 重启恢复：进行中的悬赏令/秘境优先等待结束并结算，不能重新接取或探索
+        if st.bounty_in_progress:
+            await self._resume_active_bounty()
+            return
+        if st.realm_in_progress:
+            await self._resume_active_secret_realm()
+            return
 
         # 四项日常均已完成：群内提示后仅处理冷却类任务（游历/灵田），跳过复核
         if st.signed and st.pill_done and st.sect_left == 0 and st.bounty_left == 0:
