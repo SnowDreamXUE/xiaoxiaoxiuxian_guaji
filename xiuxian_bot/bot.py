@@ -27,9 +27,9 @@ CAPTCHA_KEYS = ("请点击图中第", "表情对应的按钮")
 # 验证码待处理窗口：此期间拦截所有指令发送，等待人工点击
 CAPTCHA_BLOCK_SECONDS = 600
 
-# 坊市监控：巡查间隔与活跃时段（0:00–8:00 静默，8:00–24:00 巡查）
+# 坊市监控：巡查间隔与活跃时段（0:00–9:00 静默，9:00–24:00 巡查）
 MARKET_INTERVAL = 480
-MARKET_ACTIVE_START = 8 * 60      # 08:00
+MARKET_ACTIVE_START = 9 * 60      # 09:00
 MARKET_ACTIVE_END = 24 * 60      # 24:00
 
 
@@ -38,8 +38,12 @@ class XiuxianBot:
         self.cfg = cfg
         self.napcat = NapCat(cfg, self._on_group_message)
         self.reply_q: asyncio.Queue[str] = asyncio.Queue()
+        # 长时任务的结束推送独立于指令回复队列。等待任务完成时可以释放操作锁，
+        # 又不会让其他指令把结束推送误认为自己的回复。
+        self.bounty_done_q: asyncio.Queue[str] = asyncio.Queue()
+        self.realm_done_q: asyncio.Queue[str] = asyncio.Queue()
         # 串行化所有主动操作（每日流程 / 灵田收取 / 定时游历），
-        # 避免并发发送指令导致回复串扰
+        # 避免并发发送指令导致回复串扰；长时任务的纯等待阶段会临时释放它。
         self.op_lock = asyncio.Lock()
         self._bg_tasks = set()
         # 验证码状态：验证码期间暂停新指令，原指令等待人工验证后继续
@@ -72,6 +76,15 @@ class XiuxianBot:
         if "灵田已成熟" in text:
             logger.info("收到灵田成熟提醒，安排收取")
             self._spawn(self.collect_farm())
+            return
+        # 长时任务完成是主动推送，不可交给正在等待普通指令回复的流程处理。
+        if "悬赏令已结束" in text:
+            logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
+            self.bounty_done_q.put_nowait(text)
+            return
+        if "秘境已结束" in text:
+            logger.info("收到秘境结束提醒，交给秘境结算通道")
+            self.realm_done_q.put_nowait(text)
             return
         # 表情验证码：放入当前回复队列作为暂停标记，并通知管理员人工处理
         if any(k in text for k in CAPTCHA_KEYS):
@@ -147,6 +160,26 @@ class XiuxianBot:
                 logger.warning("发送「%s」后 %.0f 秒未收到回复（第 %d 次）",
                                text, timeout, attempt)
         raise TimeoutError(f"指令「{text}」两次均未收到回复，请人工检查")
+
+    @staticmethod
+    def _drain_queue(queue: asyncio.Queue[str]):
+        """清除上一轮超时后迟到的结束推送。"""
+        while not queue.empty():
+            queue.get_nowait()
+
+    async def wait_task_completion(
+            self, queue: asyncio.Queue[str], timeout: float) -> str:
+        """等待长时任务的专用结束推送，等待期间释放并在返回前重新取得操作锁。
+
+        调用方必须已持有 ``op_lock``。这样普通指令仍逐条串行，而灵田收取和
+        坊市巡查可以在悬赏令或秘境的实际等待时间内完成。
+        """
+        self.op_lock.release()
+        try:
+            return await asyncio.wait_for(queue.get(), timeout)
+        finally:
+            # 即使超时或协程取消，也必须恢复外层流程持有锁的约定。
+            await self.op_lock.acquire()
 
     # ---------- 状态恢复（状态欠佳） ----------
 
@@ -252,6 +285,7 @@ class XiuxianBot:
             logger.info("悬赏任务：[%s]，选择 悬赏%d（成功率 %d%%，奖励 %d 修为）",
                         ", ".join(f"{t.idx}:{t.rate}%/{t.reward}" for t in tasks),
                         best.idx, best.rate, best.reward)
+            self._drain_queue(self.bounty_done_q)
             res = await self.cmd(f"悬赏令接取{best.idx}")
             if "悬赏令接取成功" not in res:
                 logger.error("悬赏令接取失败，原样记录：%s", res[:150])
@@ -259,7 +293,8 @@ class XiuxianBot:
             minutes = parse_minutes(res) or 10.0
             logger.info("接取成功，预计 %.1f 分钟，等待结束提醒", minutes)
             try:
-                await self.wait_reply(["悬赏令已结束"], timeout=minutes * 60 + 120)
+                await self.wait_task_completion(
+                    self.bounty_done_q, timeout=minutes * 60 + 120)
             except asyncio.TimeoutError:
                 logger.warning("超时未收到结束提醒，尝试直接结算")
             r = await self.cmd("悬赏令结算")
@@ -328,12 +363,12 @@ class XiuxianBot:
     # ---------- 秘境探索（每日 12:30 刷新，12:31 触发） ----------
 
     async def explore_secret_realm(self):
-        """秘境探索入口（独立入口，等待操作锁）"""
+        """秘境探索入口（指令阶段串行，探索等待阶段让出操作锁）"""
         async with self.op_lock:
             await self._explore_secret_realm()
 
     async def _explore_secret_realm(self):
-        """秘境探索：退出闭关 → 探索秘境 → 等待结束提醒 → 秘境结算 → 恢复闭关（需已持有 op_lock）"""
+        """秘境探索：进入和结算需持有 op_lock，等待结束提醒时临时释放。"""
         logger.info("========== 秘境探索开始 ==========")
         # 前置：秘境探索需处于非闭关状态，记录原状态用于事后恢复
         r = await self.cmd("日常")
@@ -343,6 +378,7 @@ class XiuxianBot:
             await self.cmd("出关")
         elif original_state == "宗门闭关中":
             await self.cmd("宗门出关")
+        self._drain_queue(self.realm_done_q)
         r = await self.cmd("探索秘境")
         if "秘境昭告" not in r:
             logger.warning("未能进入秘境（可能今日已探索）：%s", r[:100])
@@ -353,7 +389,8 @@ class XiuxianBot:
         minutes = float(m.group(1)) if m else 120.0
         logger.info("已踏入秘境，探索时长 %.1f 分钟，等待结束提醒", minutes)
         try:
-            await self.wait_reply(["秘境已结束"], timeout=minutes * 60 + 300)
+            await self.wait_task_completion(
+                self.realm_done_q, timeout=minutes * 60 + 300)
         except asyncio.TimeoutError:
             logger.warning("超时未收到秘境结束提醒，尝试直接结算")
         r = await self.cmd("秘境结算")
@@ -392,7 +429,7 @@ class XiuxianBot:
     # ---------- 坊市监控 ----------
 
     async def market_monitor_loop(self):
-        """每 8 分钟巡查坊市收藏物品（0:00–8:00 静默）。
+        """每 8 分钟巡查坊市收藏物品（0:00–9:00 静默）。
         触发验证码时暂停当前巡查，人工通过后从中断指令继续。"""
         while True:
             now = datetime.now()

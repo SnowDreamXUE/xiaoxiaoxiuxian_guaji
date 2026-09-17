@@ -44,7 +44,7 @@ async def main():
             logger.exception("每日流程异常（第 %d 次尝试）", attempt)
             await asyncio.sleep(300)
 
-    # 坊市监控：每 8 分钟巡查收藏物品（0:00–8:00 静默），config 可开关
+    # 坊市监控：每 8 分钟巡查收藏物品（0:00–9:00 静默），config 可开关
     if cfg.get("market_monitor", True):
         bot._spawn(bot.market_monitor_loop())
         logger.info("坊市监控已开启")
