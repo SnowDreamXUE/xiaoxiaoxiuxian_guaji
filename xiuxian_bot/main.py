@@ -44,6 +44,13 @@ async def main():
             logger.exception("每日流程异常（第 %d 次尝试）", attempt)
             await asyncio.sleep(300)
 
+    # 坊市监控：每 8 分钟巡查收藏物品（0:00–8:00 静默），config 可开关
+    if cfg.get("market_monitor", True):
+        bot._spawn(bot.market_monitor_loop())
+        logger.info("坊市监控已开启")
+    else:
+        logger.info("坊市监控未开启（config.json market_monitor=false）")
+
     # 每日定时任务表：(时, 分, 任务协程, 描述)
     schedule_items = [
         (int(cfg.get("daily_hour", 8)), 0, bot.run_daily, "每日流程"),

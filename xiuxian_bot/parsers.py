@@ -123,3 +123,35 @@ def parse_youlai(text: str):
 def parse_farm(text: str):
     """灵田收取行 → ("ready"|"cooldown"|None, timedelta|None)"""
     return _parse_cooldown_line(text, "灵田收取")
+
+
+# 物品名中可能夹带零宽字符（如 五火‌七禽扇），清理后作为状态键与显示
+_ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+
+
+def parse_market_favorites(text: str):
+    """解析「坊市查看装备/技能」回复中的收藏物品（⭐ 置顶行）→ [(名称, 有货, 价格)]
+    有货行：⭐价格:600万 无上仙器 苦难行衣
+    无货行：⭐无货 仙阶上品 真龙九变
+    无 ⭐ 前缀的普通 listing 行忽略
+    """
+    result = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line.startswith("⭐"):
+            continue
+        name = price = None
+        m = re.match(r"⭐\s*价格[：:]\s*(\S+)\s+(\S+)\s+(.*)$", line)
+        if m:
+            price = m.group(1)
+            name = m.group(3)
+        else:
+            m = re.match(r"⭐\s*无货\s+(\S+)\s+(.*)$", line)
+            if m:
+                name = m.group(2)
+        if name is None:
+            continue
+        name = name.translate(str.maketrans("", "", _ZERO_WIDTH)).strip()
+        if name:
+            result.append((name, price is not None, price))
+    return result
