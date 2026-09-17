@@ -55,6 +55,7 @@ class XiuxianBot:
         # 坊市监控：收藏物品名 → 连续有货轮次（第 1、3、5…轮提醒，第 2、4…轮不提醒）
         self._market_consecutive: dict = {}
         self._market_monitor_task = None
+        self._market_control_lock = asyncio.Lock()
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""
@@ -62,6 +63,15 @@ class XiuxianBot:
         self._bg_tasks.add(t)
         t.add_done_callback(self._bg_tasks.discard)
         return t
+
+    async def _send_group_notice(self, text: str, description: str):
+        """异步发送通知；不能在 NapCat 收消息回调中同步等待 API 回执。"""
+        try:
+            await self.napcat.send_group(text)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.error("%s发送失败：%s", description, e)
 
     # ---------- 消息接收 ----------
 
@@ -117,11 +127,21 @@ class XiuxianBot:
             logger.warning("忽略非管理员的坊市监控指令（user=%s）", user_id)
             return True
         enabled = command == "/开启监控"
-        changed = await self.set_market_monitor(enabled, immediate=enabled)
-        state = "已开启" if enabled else "已关闭"
-        suffix = "" if changed else "（当前已是该状态）"
-        await self.napcat.send_group(f"[CQ:at,qq={user_id}] 坊市监控{state}{suffix}")
+        self._spawn(self._run_market_command(enabled, user_id))
         return True
+
+    async def _run_market_command(self, enabled: bool, user_id):
+        """先发送开关确认，再启动或停止监控，避免首条游戏指令抢在确认前。"""
+        async with self._market_control_lock:
+            task = self._market_monitor_task
+            running = task is not None and not task.done()
+            changed = running != enabled
+            state = "已开启" if enabled else "已关闭"
+            suffix = "" if changed else "（当前已是该状态）"
+            await self._send_group_notice(
+                f"[CQ:at,qq={user_id}] 坊市监控{state}{suffix}",
+                "坊市监控状态通知")
+            await self.set_market_monitor(enabled, immediate=enabled)
 
     async def _notify_captcha(self, text: str):
         """表情验证码：@管理员人工处理；10 分钟内不重复通知，但持续拦截指令"""
@@ -136,12 +156,10 @@ class XiuxianBot:
         if not admin:
             logger.warning("未配置 admin_qq，无法发送验证码通知")
             return
-        try:
-            await self.napcat.send_group(
-                f"[CQ:at,qq={admin}] ⚠️ 挂机号触发修仙机器人表情验证码，"
-                "请尽快人工使用挂机号点击图中表情对应的按钮完成验证")
-        except Exception as e:
-            logger.error("验证码通知发送失败：%s", e)
+        self._spawn(self._send_group_notice(
+            f"[CQ:at,qq={admin}] ⚠️ 挂机号触发修仙机器人表情验证码，"
+            "请尽快人工使用挂机号点击图中表情对应的按钮完成验证",
+            "验证码通知"))
 
     async def wait_reply(self, keywords=None, timeout: float = None):
         """等待小小的下一条回复；人工处理验证码期间暂停超时计时"""
