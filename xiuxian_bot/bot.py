@@ -400,21 +400,37 @@ class XiuxianBot:
 
     # ---------- 秘境探索（每日 12:30 刷新，12:31 触发） ----------
 
+    @staticmethod
+    def _realm_refresh_passed() -> bool:
+        now = datetime.now()
+        return now.hour * 60 + now.minute >= 12 * 60 + 31
+
+    async def _maybe_explore_secret_realm(
+            self, st: DailyStatus, original_state: str):
+        """根据已有日常结果，在刷新后补做当天尚未探索的秘境。"""
+        if st.realm_done or not self._realm_refresh_passed():
+            return
+        logger.warning("今日秘境未探索，立即补做")
+        await self._explore_secret_realm(st, original_state)
+
     async def explore_secret_realm(self):
         """秘境探索入口（指令阶段串行，探索等待阶段让出操作锁）"""
         async with self.op_lock:
             await self._explore_secret_realm()
 
-    async def _explore_secret_realm(self):
+    async def _explore_secret_realm(
+            self, status: DailyStatus = None, original_state: str = None):
         """秘境探索：进入和结算需持有 op_lock，等待结束提醒时临时释放。"""
         logger.info("========== 秘境探索开始 ==========")
         # 前置：秘境探索需处于非闭关状态，记录原状态用于事后恢复
-        r = await self.cmd("日常")
-        st = parse_daily(r)
-        original_state = st.state
-        if original_state == "闭关中":
+        if status is None:
+            r = await self.cmd("日常")
+            status = parse_daily(r)
+        if original_state is None:
+            original_state = status.state
+        if status.state == "闭关中":
             await self.cmd("出关")
-        elif original_state == "宗门闭关中":
+        elif status.state == "宗门闭关中":
             await self.cmd("宗门出关")
         self._drain_queue(self.realm_done_q)
         r = await self.cmd("探索秘境")
@@ -460,9 +476,10 @@ class XiuxianBot:
             if not four_done:
                 logger.warning("晚间查漏：四项日常有遗漏，补做中…")
                 await self._run_daily_flow()
+                return
             if not st.realm_done:
                 logger.warning("晚间查漏：秘境未探索，补做中…")
-                await self._explore_secret_realm()
+                await self._explore_secret_realm(st)
 
     # ---------- 坊市监控 ----------
 
@@ -566,6 +583,7 @@ class XiuxianBot:
             logger.info("四项日常均已完成，无需执行")
             await self.napcat.send_group("当前日常任务均已完成")
             await self.handle_cooldown_tasks(daily_text)
+            await self._maybe_explore_secret_realm(st, original_state)
             return
 
         # 1. 修仙签到
@@ -606,7 +624,10 @@ class XiuxianBot:
         r = await self.cmd("日常")
         st2 = parse_daily(r)
         logger.info("复核：%s", daily_summary(st2))
-        if st2.state == "空闲中":
+        need_realm = not st2.realm_done and self._realm_refresh_passed()
+        if need_realm:
+            await self._explore_secret_realm(st2, original_state)
+        elif st2.state == "空闲中":
             if original_state == "宗门闭关中":
                 await self.cmd("宗门闭关")
             else:
