@@ -33,10 +33,6 @@ MARKET_ACTIVE_START = 8 * 60      # 08:00
 MARKET_ACTIVE_END = 24 * 60      # 24:00
 
 
-class CaptchaPendingError(Exception):
-    """表情验证码待人工处理"""
-
-
 class XiuxianBot:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -46,11 +42,11 @@ class XiuxianBot:
         # 避免并发发送指令导致回复串扰
         self.op_lock = asyncio.Lock()
         self._bg_tasks = set()
-        # 验证码状态：_captcha_until 之前指令被拦截；_last_captcha_notify 用于通知去重
+        # 验证码状态：验证码期间暂停新指令，原指令等待人工验证后继续
         self._captcha_until = 0.0
         self._last_captcha_notify = None
-        # 最近启动的任务 (任务名, 工厂)：验证码通过后自动恢复被中断的任务
-        self._last_flow = None
+        self._captcha_cleared = asyncio.Event()
+        self._captcha_cleared.set()
         # 坊市监控：收藏物品名 → 连续有货轮次（第 1、3、5…轮提醒，第 2、4…轮不提醒）
         self._market_consecutive: dict = {}
 
@@ -77,21 +73,19 @@ class XiuxianBot:
             logger.info("收到灵田成熟提醒，安排收取")
             self._spawn(self.collect_farm())
             return
-        # 表情验证码：@管理员通知人工点击；回复入队让等待中的指令立即中止
+        # 表情验证码：放入当前回复队列作为暂停标记，并通知管理员人工处理
         if any(k in text for k in CAPTCHA_KEYS):
+            self._captcha_cleared.clear()
             await self._notify_captcha(text)
             self.reply_q.put_nowait(text)
             return
-        # 验证码已人工通过（奖励灵石）：清除拦截并自动恢复被中断的任务
-        if (self._captcha_until and asyncio.get_event_loop().time() < self._captcha_until
+        # 验证码通过后只解除暂停；原指令流程继续等待实际回复
+        if (not self._captcha_cleared.is_set()
                 and "奖励" in text and "灵石" in text):
             self._captcha_until = 0.0
             self._last_captcha_notify = None
-            logger.info("验证码已人工通过（%s），恢复指令发送", text.strip()[:40])
-            if self._last_flow:
-                name, factory = self._last_flow
-                logger.info("自动恢复被中断的任务：%s", name)
-                self._spawn(factory())
+            self._captcha_cleared.set()
+            logger.info("验证码已人工通过（%s），继续等待原指令回复", text.strip()[:40])
             return
         logger.debug("← 小小回复：%s", text[:120])
         self.reply_q.put_nowait(text)
@@ -117,21 +111,30 @@ class XiuxianBot:
             logger.error("验证码通知发送失败：%s", e)
 
     async def wait_reply(self, keywords=None, timeout: float = None):
-        """等待小小的下一条回复；keywords 非空时等待包含任一关键字的回复"""
+        """等待小小的下一条回复；人工处理验证码期间暂停超时计时"""
         timeout = float(timeout or self.cfg.get("reply_timeout", 60))
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout
         while True:
-            text = await asyncio.wait_for(self.reply_q.get(), timeout)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            text = await asyncio.wait_for(self.reply_q.get(), remaining)
             if any(k in text for k in CAPTCHA_KEYS):
-                raise CaptchaPendingError("收到表情验证码，已通知管理员，等待人工处理")
+                # 人工验证耗时不计入原指令超时；通过后重新等待完整超时时间
+                await asyncio.wait_for(
+                    self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
+                deadline = asyncio.get_event_loop().time() + timeout
+                continue
             if not keywords or any(k in text for k in keywords):
                 return text
             logger.debug("跳过无关回复：%s", text[:60])
 
     async def cmd(self, text: str, timeout: float = None):
         """发送指令并等待回复（超时自动重发一次，仍超时则告警）"""
-        # 验证码待处理期间拦截指令，避免继续发送触发更多验证
-        if asyncio.get_event_loop().time() < self._captcha_until:
-            raise CaptchaPendingError(f"验证码待人工处理，暂不发送「{text}」")
+        # 验证码待处理期间等待人工完成，避免继续发送触发更多验证
+        if not self._captcha_cleared.is_set():
+            await self._captcha_cleared.wait()
         timeout = float(timeout or self.cfg.get("reply_timeout", 60))
         # 排空等待期间的旧回复，避免串扰
         while not self.reply_q.empty():
@@ -278,8 +281,6 @@ class XiuxianBot:
             logger.warning("灵田收取返回：%s", r[:100])
 
     async def collect_farm(self):
-        """灵田成熟提醒触发的被动收取（独立入口，等待操作锁）"""
-        self._last_flow = ("灵田收取", self.collect_farm)
         async with self.op_lock:
             await self._farm_collect()
 
@@ -328,7 +329,6 @@ class XiuxianBot:
 
     async def explore_secret_realm(self):
         """秘境探索入口（独立入口，等待操作锁）"""
-        self._last_flow = ("秘境探索", self.explore_secret_realm)
         async with self.op_lock:
             await self._explore_secret_realm()
 
@@ -371,7 +371,6 @@ class XiuxianBot:
 
     async def nightly_check(self):
         """每晚 22:00 查询日常，发现遗漏则立即补做；全部完成则群内提示"""
-        self._last_flow = ("晚间查漏", self.nightly_check)
         async with self.op_lock:
             logger.info("========== 晚间查漏开始 ==========")
             r = await self.cmd("日常")
@@ -393,17 +392,14 @@ class XiuxianBot:
     # ---------- 坊市监控 ----------
 
     async def market_monitor_loop(self):
-        """每 8 分钟巡查坊市收藏物品（0:00–8:00 静默）
-        查看指令可能触发验证码：cmd 抛 CaptchaPendingError，
-        本轮中止（已 @管理员），8 分钟后下一轮自动继续"""
+        """每 8 分钟巡查坊市收藏物品（0:00–8:00 静默）。
+        触发验证码时暂停当前巡查，人工通过后从中断指令继续。"""
         while True:
             now = datetime.now()
             minute_of_day = now.hour * 60 + now.minute
             if MARKET_ACTIVE_START <= minute_of_day < MARKET_ACTIVE_END:
                 try:
                     await self.market_check()
-                except CaptchaPendingError:
-                    logger.warning("坊市巡查触发验证码，本轮中止，下轮自动继续")
                 except Exception:
                     logger.exception("坊市巡查异常")
             await asyncio.sleep(MARKET_INTERVAL)
@@ -453,7 +449,6 @@ class XiuxianBot:
     # ---------- 主流程 ----------
 
     async def run_daily(self):
-        self._last_flow = ("每日流程", self.run_daily)
         async with self.op_lock:
             await self._run_daily_flow()
 
