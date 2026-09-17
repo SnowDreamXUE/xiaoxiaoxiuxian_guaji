@@ -60,7 +60,7 @@ class XiuxianBot:
     # ---------- 消息接收 ----------
 
     async def _on_group_message(self, text: str, user_id, at_me: bool, raw: dict = None):
-        """只关心 @挂机号 的消息（小小的回复总是 @ 触发者）"""
+        """只接收小小 @ 挂机号的回复。"""
         if not at_me:
             logger.debug("非@我消息（user=%s），忽略", user_id)
             return
@@ -479,11 +479,10 @@ class XiuxianBot:
 
         # 2. 宗门丹药领取
         if not st.pill_done:
-            r = await self.cmd("宗门丹药领取")
-            if "成功领取到丹药" in r or "今日已领" in r:
-                logger.info("宗门丹药领取 ✔")
-            else:
-                logger.warning("丹药领取返回异常：%s", r[:100])
+            # 此指令的回复有时不 @ 触发者；不接收无定向消息，以免把群友的
+            # 回执混入当前流程，统一由收尾的「日常」查询确认领取结果。
+            await self.napcat.send_group("宗门丹药领取")
+            logger.info("宗门丹药领取已发送，等待收尾日常复核确认")
         else:
             logger.info("宗门丹药领取：已完成，跳过")
 
