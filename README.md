@@ -14,6 +14,7 @@
 | 探索秘境 | 每日 12:30 刷新，12:31 自动触发；重启时若已过 12:31 且今日未探索会立即补做；重启检测到「探索秘境中」时恢复等待并结算；自动出关 → 探索 → 等结束 → 结算 → 恢复闭关 |
 | 游历感悟 | 可游历时立即执行；冷却 <4 小时安排定时执行（约 46h 冷却，实际隔天一次） |
 | 灵田收取 | 双通道：清单显示可收取时主动收；「灵田已成熟」推送被动触发即收 |
+| 灵界离线储存 | 收到「灵界离线储存还有……达到上限」提醒时自动发送「挖灵石」结算；挖矿结果不进入后续任务处理，表情验证码仍按统一流程处理 |
 | 晚间查漏 | 每晚 22:00 复查，发现遗漏立即补做；全部完成时群内提示「今日日常任务已全部完成」 |
 | 坊市监控 | 每 8 分钟发送「坊市查看装备」+「坊市查看技能」（间隔 5s）解析 ⭐ 收藏置顶物品（0:00–9:00 静默）；管理员可通过 @挂机号 指令开关；两页查完后统一 @管理员提醒有货物品；连续有货按 第1轮提醒→第2轮静默→第3轮再提醒 交替，转为无货后重新计数 |
 | 验证码处理 | 任何指令回复触发表情验证码时：@管理员通知人工使用挂机号点击、中止当前任务、10 分钟内拦截新指令；检测到验证通过（奖励灵石）后自动恢复被中断的任务 |
@@ -27,6 +28,7 @@
 | 22:00 | 晚间查漏 |
 | 每 8 分钟 | 坊市监控（09:00–24:00） |
 | 被动 | 灵田成熟提醒即收 |
+| 被动 | 灵界离线储存接近上限时发送「挖灵石」 |
 | 启动时 | 立即跑一次每日流程（状态驱动，已完成项自动跳过） |
 
 ## 项目结构
@@ -45,6 +47,8 @@ xiuxian/
 │   └── main.py             # 启动 + 定时调度
 ├── log/                    # 日志目录（自动创建）
 │   └── xiuxian_bot.log     # 当日日志；0 点切割为 2026-09-16_xiuxian_bot.log
+├── CLOUD_DEPLOYMENT.md     # 云服务器详细部署、守护与排障
+├── BAOTA_DEPLOYMENT.md     # 宝塔面板详细部署文档（Python 3.11.x）
 └── doc/                    # 需求文档与聊天记录样本
 ```
 
@@ -77,17 +81,19 @@ xiuxian/
 
 ## 部署
 
+运行环境固定使用 Python `3.11.x`。云服务器从零部署、NapCat 连接方式、systemd 守护、端口安全和故障排查请参阅：[云服务器详细部署文档](CLOUD_DEPLOYMENT.md)；宝塔面板部署请参阅：[宝塔部署文档](BAOTA_DEPLOYMENT.md)。
+
 ### 前置：NapCat（云服务器）
 
 1. NapCat WebUI → 网络配置 → 新建「**WebSocket 服务器**」（正向 WS）
-2. 监听地址 `0.0.0.0`、端口如 `3001`、可设 access token
-3. Docker 部署需映射端口（`-p 3001:3001` 或 compose `ports`），云安全组放行该 TCP 端口
+2. 同机部署监听 `127.0.0.1`，分机部署监听私网地址；端口如 `3001`，可设 access token
+3. Docker 部署需按容器网络映射端口（`-p 127.0.0.1:3001:3001` 或 compose `ports`）；分机时仅向脚本服务器私网 IP 放行
 4. 与脚本同机部署时走 `ws://127.0.0.1:3001`，无需对公网开放
 
 ### 本地运行
 
 ```powershell
-python -m venv .venv
+py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 # 复制示例配置并填写
 Copy-Item config.example.json config.json
@@ -97,15 +103,13 @@ Copy-Item config.example.json config.json
 
 ### 宝塔面板部署（Linux 服务器）
 
-1. 上传 `run.py`、`xiuxian_bot/` 文件夹、`config.json`、`requirements.txt` 至如 `/www/xiuxian_bot/`
-2. 宝塔 → Python 项目 → 添加项目：
-   - Python 环境：3.8+（建议 3.11）
-   - 启动方式：命令行启动，启动命令：`run.py`
-   - 项目路径：`/www/xiuxian_bot`
-   - 安装依赖包：`/www/xiuxian_bot/requirements.txt`
-   - 启动用户：root（www 用户可能无日志目录写权限）
-3. 服务器时区须为 `Asia/Shanghai`（`timedatectl set-timezone Asia/Shanghai`），定时任务依赖本地时间
-4. 项目日志页或 `log/xiuxian_bot.log` 查看运行状态
+宝塔完整配置、Python 3.11.x 安装、项目守护和排障步骤见：[BAOTA_DEPLOYMENT.md](BAOTA_DEPLOYMENT.md)。简要要求如下：
+
+1. 上传 `run.py`、`xiuxian_bot/`、`requirements.txt` 和配置文件至 `/www/xiuxian_bot/`
+2. 宝塔 → Python 项目 → 添加项目，Python 环境必须选择 `3.11.x`
+3. 启动文件选择 `run.py`，项目目录选择 `/www/xiuxian_bot`
+4. 安装 `/www/xiuxian_bot/requirements.txt` 中的依赖，并使用独立运行用户
+5. 服务器时区设置为 `Asia/Shanghai`，再从项目日志页确认启动和连接状态
 
 ## 稳定性设计
 
@@ -131,6 +135,7 @@ Copy-Item config.example.json config.json
 | 连接失败 `create_connection() got an unexpected keyword` | websockets 新旧版本参数差异，代码已自动兼容；仍失败则升级 `pip install -U websockets` |
 | TCP 端口不通 | 检查云安全组放行、NapCat 监听地址为 `0.0.0.0`、Docker 端口映射 |
 | 收不到小小回复 | 确认 `group_id`/`self_qq` 正确；`debug: true` 查看 `at_me` 判定 |
+| 收到离线储存提醒但没有挖矿 | 确认提醒消息 @ 到挂机号、消息来自配置的 `bot_qq`，并检查日志中是否出现「灵界离线储存上限提醒」 |
 | 悬赏令停住并告警 | 触发表情验证码，已 @管理员通知人工使用挂机号点击；期间脚本自动拦截指令，检测到「奖励灵石」（验证通过）后自动恢复被中断的任务 |
 | 8 点没触发 | 服务器时区非东八区，或进程未存活（宝塔项目页检查状态） |
 
