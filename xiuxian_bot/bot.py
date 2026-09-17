@@ -25,6 +25,9 @@ logger = logging.getLogger("xiuxian")
 
 # 表情验证码特征（小小回复中出现即需人工点击）
 CAPTCHA_KEYS = ("请点击图中第", "表情对应的按钮")
+# 灵界离线储存即将达到上限时，直接结算并重新开始挖矿。
+OFFLINE_STORAGE_ALERT_KEYS = ("灵界离线储存还有", "达到上限")
+MINING_COMMAND = "挖灵石"
 # 验证码待处理窗口：此期间拦截所有指令发送，等待人工点击
 CAPTCHA_BLOCK_SECONDS = 600
 
@@ -117,6 +120,12 @@ class XiuxianBot:
             self._last_captcha_notify = None
             self._captcha_cleared.set()
             logger.info("验证码已人工通过（%s），继续等待原指令回复", text.strip()[:40])
+            return
+        # 被动事件：离线储存即将到上限时只发送结算指令，不处理挖矿回复。
+        if all(key in text for key in OFFLINE_STORAGE_ALERT_KEYS):
+            logger.info("收到灵界离线储存上限提醒，发送「%s」", MINING_COMMAND)
+            self._spawn(self._send_group_notice(
+                MINING_COMMAND, "灵界离线储存结算指令"))
             return
         logger.debug("← 小小回复：%s", text[:120])
         self.reply_q.put_nowait(text)
