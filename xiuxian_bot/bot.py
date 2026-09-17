@@ -2,6 +2,7 @@
 """挂机机器人：指令收发与各任务流程"""
 
 import asyncio
+import contextlib
 import logging
 import re
 from datetime import datetime, timedelta
@@ -53,6 +54,7 @@ class XiuxianBot:
         self._captcha_cleared.set()
         # 坊市监控：收藏物品名 → 连续有货轮次（第 1、3、5…轮提醒，第 2、4…轮不提醒）
         self._market_consecutive: dict = {}
+        self._market_monitor_task = None
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""
@@ -64,9 +66,11 @@ class XiuxianBot:
     # ---------- 消息接收 ----------
 
     async def _on_group_message(self, text: str, user_id, at_me: bool, raw: dict = None):
-        """只接收小小 @ 挂机号的回复。"""
+        """处理管理员控制指令及小小 @ 挂机号的回复。"""
         if not at_me:
             logger.debug("非@我消息（user=%s），忽略", user_id)
+            return
+        if await self._handle_admin_command(text, user_id):
             return
         bot_qq = self.cfg.get("bot_qq")
         if bot_qq and str(user_id) != str(bot_qq):
@@ -102,6 +106,22 @@ class XiuxianBot:
             return
         logger.debug("← 小小回复：%s", text[:120])
         self.reply_q.put_nowait(text)
+
+    async def _handle_admin_command(self, text: str, user_id) -> bool:
+        """处理仅管理员可执行的 @挂机号 控制指令。"""
+        command = text.strip()
+        if command not in ("/开启监控", "/关闭监控"):
+            return False
+        admin = self.cfg.get("admin_qq")
+        if not admin or str(user_id) != str(admin):
+            logger.warning("忽略非管理员的坊市监控指令（user=%s）", user_id)
+            return True
+        enabled = command == "/开启监控"
+        changed = await self.set_market_monitor(enabled, immediate=enabled)
+        state = "已开启" if enabled else "已关闭"
+        suffix = "" if changed else "（当前已是该状态）"
+        await self.napcat.send_group(f"[CQ:at,qq={user_id}] 坊市监控{state}{suffix}")
+        return True
 
     async def _notify_captcha(self, text: str):
         """表情验证码：@管理员人工处理；10 分钟内不重复通知，但持续拦截指令"""
@@ -428,17 +448,43 @@ class XiuxianBot:
 
     # ---------- 坊市监控 ----------
 
-    async def market_monitor_loop(self):
+    async def set_market_monitor(self, enabled: bool, immediate: bool = False) -> bool:
+        """切换坊市监控；返回本次是否改变了运行状态。"""
+        task = self._market_monitor_task
+        running = task is not None and not task.done()
+        if enabled:
+            if running:
+                return False
+            self.cfg["market_monitor"] = True
+            self._market_monitor_task = self._spawn(
+                self.market_monitor_loop(immediate=immediate))
+            logger.info("坊市监控已开启")
+            return True
+
+        if not running:
+            self.cfg["market_monitor"] = False
+            return False
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        self._market_monitor_task = None
+        self.cfg["market_monitor"] = False
+        logger.info("坊市监控已关闭")
+        return True
+
+    async def market_monitor_loop(self, immediate: bool = False):
         """每 8 分钟巡查坊市收藏物品（0:00–9:00 静默）。
-        触发验证码时暂停当前巡查，人工通过后从中断指令继续。"""
+        手动开启时立即巡查一轮；触发验证码时暂停当前巡查，人工通过后从中断指令继续。"""
+        first_check = immediate
         while True:
             now = datetime.now()
             minute_of_day = now.hour * 60 + now.minute
-            if MARKET_ACTIVE_START <= minute_of_day < MARKET_ACTIVE_END:
+            if first_check or MARKET_ACTIVE_START <= minute_of_day < MARKET_ACTIVE_END:
                 try:
                     await self.market_check()
                 except Exception:
                     logger.exception("坊市巡查异常")
+            first_check = False
             await asyncio.sleep(MARKET_INTERVAL)
 
     async def market_check(self):

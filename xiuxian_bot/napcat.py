@@ -57,7 +57,8 @@ class NapCat:
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                logger.error("NapCat 连接断开/失败：%s，%d 秒后重连", e, backoff)
+                logger.error("NapCat 连接断开/失败：%r（%s），%d 秒后重连",
+                             e, type(e).__name__, backoff)
             finally:
                 self.online.clear()
                 self.ws = None
@@ -120,13 +121,34 @@ class NapCat:
         if text or at_me:
             await self.on_group_message(text, user_id, at_me, data)
 
+    async def _wait_for_ws(self, timeout: float = 15):
+        """等待可用 WebSocket，避免断线重连窗口访问 None。"""
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + float(timeout)
+        while True:
+            if self.online.is_set() and self.ws is not None:
+                return self.ws
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise ConnectionError("NapCat 当前未连接，等待重连超时")
+            if self.online.is_set():
+                # online 与 ws 更新之间只会有极短窗口，避免 Event 已 set 时忙等。
+                await asyncio.sleep(min(0.05, remaining))
+            else:
+                try:
+                    await asyncio.wait_for(self.online.wait(), remaining)
+                except asyncio.TimeoutError as e:
+                    raise ConnectionError(
+                        "NapCat 当前未连接，等待重连超时") from e
+
     async def send_group(self, text: str):
-        """限速发送群消息（防止发送过快触发游戏验证），并校验 NapCat 回执"""
+        """限速发送群消息（防止发送过快触发游戏验证），并校验 NapCat 回执。"""
         async with self._send_lock:
             interval = float(self.cfg.get("send_interval", 2.0))
             elapsed = asyncio.get_event_loop().time() - self._last_send
             if elapsed < interval:
                 await asyncio.sleep(interval - elapsed)
+            ws = await self._wait_for_ws()
             self._last_send = asyncio.get_event_loop().time()
             echo = uuid.uuid4().hex
             fut = asyncio.get_event_loop().create_future()
@@ -137,7 +159,7 @@ class NapCat:
                 "echo": echo,
             }
             try:
-                await self.ws.send(json.dumps(payload, ensure_ascii=False))
+                await ws.send(json.dumps(payload, ensure_ascii=False))
                 resp = await asyncio.wait_for(fut, timeout=15)
                 if resp.get("retcode") != 0:
                     raise RuntimeError(
@@ -150,12 +172,13 @@ class NapCat:
 
     async def call_api(self, action: str, params: dict = None, timeout: float = 15) -> dict:
         """调用 OneBot API 并返回 data 字段"""
+        ws = await self._wait_for_ws(timeout)
         echo = uuid.uuid4().hex
         fut = asyncio.get_event_loop().create_future()
         self._echo_futures[echo] = fut
         payload = {"action": action, "params": params or {}, "echo": echo}
         try:
-            await self.ws.send(json.dumps(payload))
+            await ws.send(json.dumps(payload))
             resp = await asyncio.wait_for(fut, timeout=timeout)
             if resp.get("retcode") != 0:
                 raise RuntimeError(

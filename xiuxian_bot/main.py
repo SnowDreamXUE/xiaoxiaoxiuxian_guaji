@@ -46,8 +46,7 @@ async def main():
 
     # 坊市监控：每 8 分钟巡查收藏物品（0:00–9:00 静默），config 可开关
     if cfg.get("market_monitor", True):
-        bot._spawn(bot.market_monitor_loop())
-        logger.info("坊市监控已开启")
+        await bot.set_market_monitor(True)
     else:
         logger.info("坊市监控未开启（config.json market_monitor=false）")
 
