@@ -2,7 +2,6 @@
 """挂机机器人：指令收发与各任务流程"""
 
 import asyncio
-import json
 import logging
 import re
 from datetime import datetime, timedelta
@@ -80,12 +79,6 @@ class XiuxianBot:
             return
         # 表情验证码：@管理员通知人工点击；回复入队让等待中的指令立即中止
         if any(k in text for k in CAPTCHA_KEYS):
-            # 完整输出原始事件（含图片 URL、按钮等全部消息段），供后续 AI 验证码识别开发
-            if raw is not None:
-                logger.debug("验证码原始事件完整内容：\n%s",
-                             json.dumps(raw, ensure_ascii=False, indent=2))
-            else:
-                logger.debug("验证码原始事件缺失，仅有文本：%s", text)
             await self._notify_captcha(text)
             self.reply_q.put_nowait(text)
             return
