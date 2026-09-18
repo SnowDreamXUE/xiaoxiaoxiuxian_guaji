@@ -1,0 +1,181 @@
+# 小小修仙 QQ 挂机机器人（SnowLuma 版）
+
+运行在 VMware 虚拟机 SnowLuma 环境上的小小修仙自动挂机脚本。
+
+SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机上的脚本连接虚拟机地址；业务流程、配置字段和 NapCat 版保持一致，方便切换和同步维护。
+
+> 当前开发环境示例地址为 `ws://192.168.229.130:3001`。不同机器请根据虚拟机实际 IP 和端口修改 `config.json`。
+
+## 功能
+
+| 任务 | 说明 |
+|---|---|
+| 修仙签到 | 每日流程中自动检查并补做 |
+| 宗门丹药 | 自动领取当日宗门丹药 |
+| 宗门任务 | 按任务优先级执行，处理刷新冷却和状态恢复 |
+| 悬赏令 | 按成功率和修为奖励选择任务，支持重启后恢复等待与结算 |
+| 秘境探索 | 每日 12:31 执行，支持重启补做和进行中任务恢复 |
+| 游历感悟 | 根据冷却状态执行或安排后续执行 |
+| 灵田收取 | 清单主动收取，并响应“灵田已成熟”推送 |
+| 灵界离线储存 | 接近上限时自动发送“挖灵石”结算 |
+| 晚间查漏 | 每日 22:00 检查遗漏任务 |
+| 坊市监控 | 按收藏物品巡查装备和技能，发现有货时通知管理员 |
+| 验证码处理 | 在群聊或私聊通知管理员，暂停任务并在验证通过后恢复 |
+
+脚本启动后会先查询登录信息、校正运行账号，然后立即执行一次状态驱动的每日流程。已经完成的任务会自动跳过，不会因为重启重复执行。
+
+## 每日调度
+
+| 时间或条件 | 任务 |
+|---|---|
+| 启动时 | 立即执行一次每日流程 |
+| `daily_hour` | 执行每日流程，默认 `08:00` |
+| `12:31` | 秘境探索 |
+| `22:00` | 晚间查漏 |
+| `09:00–24:00` | 坊市监控，开启后每 8 分钟巡查 |
+| 被动推送 | 灵田成熟、离线储存提醒、长任务结束提醒 |
+
+## 项目结构
+
+```text
+snowluma/
+├── run.py                # 运行入口：python run.py
+├── config.json           # 本地运行配置，不提交到 Git
+├── config.example.json   # 配置示例
+├── requirements.txt      # Python 依赖
+├── app/
+│   ├── config.py         # 配置读取、校验和项目路径
+│   ├── log_setup.py      # 日志初始化与每日切割
+│   ├── parsers.py        # 普通文本、CQ 码和 Markdown 消息解析
+│   ├── snowluma.py       # SnowLuma OneBot WebSocket 客户端、重连和 API 回执
+│   ├── bot.py            # 指令收发、日常流程、验证码和坊市监控
+│   └── main.py           # 启动、登录同步和定时调度
+└── log/                  # 运行时自动创建的日志目录
+```
+
+## 运行环境
+
+- Python `3.11.x`
+- 可访问 SnowLuma 虚拟机的 Windows 或 Linux 主机
+- SnowLuma 已开启 OneBot v11 正向 WebSocket 服务
+- QQ 账号已登录，且挂机号和小小修仙机器人位于目标群
+
+SnowLuma 与 NapCat 使用独立的虚拟环境和配置文件，可以分别运行，不会共用 Python 依赖或运行状态。
+
+## VMware 与 WebSocket 配置
+
+1. 在 SnowLuma 中启用 OneBot v11 正向 WebSocket 服务。
+2. 监听地址应允许脚本所在主机访问，例如 `0.0.0.0` 或虚拟机私网地址。
+3. 确认端口映射和虚拟机防火墙已放行，例如端口 `3001`。
+4. 在 SnowLuma 的 `config.json` 中填写虚拟机地址：
+
+   ```json
+   {
+     "ws_url": "ws://192.168.229.130:3001",
+     "access_token": ""
+   }
+   ```
+
+5. 如果 SnowLuma 配置了访问令牌，将相同令牌填写到 `access_token`；未配置令牌时保持空字符串即可。
+
+Windows 主机可以使用以下命令检查端口是否可访问：
+
+```powershell
+Test-NetConnection 192.168.229.130 -Port 3001
+```
+
+`TcpTestSucceeded` 为 `True` 后，再启动挂机脚本。
+
+## 安装与启动
+
+在项目根目录执行：
+
+```powershell
+cd snowluma
+py -3.11 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+Copy-Item config.example.json config.json
+```
+
+编辑 `snowluma/config.json`，至少填写：
+
+- `ws_url`：SnowLuma 正向 WebSocket 地址
+- `group_id`：修仙群群号
+- `self_qq`：挂机号 QQ
+
+建议同时填写：
+
+- `bot_qq`：小小修仙机器人的 QQ，用于过滤其他群成员消息
+- `admin_qq`：验证码和坊市通知的管理员 QQ
+
+启动脚本：
+
+```powershell
+.venv\Scripts\python run.py
+```
+
+也可以使用模块方式启动：
+
+```powershell
+.venv\Scripts\python -m app
+```
+
+停止脚本时按 `Ctrl+C`。
+
+## 配置说明
+
+| 字段 | 必填 | 说明 |
+|---|---:|---|
+| `ws_url` | 是 | SnowLuma 正向 WebSocket 地址，必须以 `ws://` 或 `wss://` 开头 |
+| `access_token` | 否 | SnowLuma 配置了 token 时填写，否则留空 |
+| `group_id` | 是 | 修仙群群号 |
+| `self_qq` | 是 | 挂机号 QQ；启动时会与 `get_login_info` 返回值校对 |
+| `bot_qq` | 否 | 小小修仙机器人 QQ，建议填写 |
+| `admin_qq` | 否 | 验证码和坊市通知接收人 |
+| `captcha_notify_mode` | 否 | `group` 为群聊通知，`private` 为私聊通知，默认 `group` |
+| `daily_hour` | 否 | 每日流程执行小时，默认 `8` |
+| `market_monitor` | 否 | 是否启动坊市监控，默认 `true` |
+| `send_interval` | 否 | 指令发送间隔，默认 `2.0` 秒 |
+| `api_timeout` | 否 | OneBot API 回执超时，默认 `15` 秒 |
+| `reply_timeout` | 否 | 等待小小回复超时，默认 `60` 秒 |
+| `debug` | 否 | 是否输出调试日志，默认 `true` |
+| `log_file` | 否 | 日志文件路径，默认 `log/snowluma.log` |
+| `log_backup_days` | 否 | 日志保留天数，默认 `30` |
+
+`config.json` 含有群号、QQ 号和 token，已被 `.gitignore` 忽略。请只提交 `config.example.json`，不要提交真实配置。
+
+## SnowLuma 与 NapCat 的差异
+
+| 项目 | SnowLuma | NapCat |
+|---|---|---|
+| 连接对象 | VMware 虚拟机中的 SnowLuma | NapCat QQ 服务 |
+| 连接方式 | OneBot v11 正向 WebSocket | OneBot v11 正向 WebSocket |
+| 主要差异 | 需要处理虚拟机 IP、端口和 Markdown 消息段 | 通常连接本机或云服务器地址 |
+| 业务代码 | `app/bot.py`、`app/parsers.py` | `app/bot.py`、`app/parsers.py` |
+| 运行环境 | `snowluma/.venv` | `napcat/.venv` |
+| 配置文件 | `snowluma/config.json` | `napcat/config.json` |
+
+SnowLuma 的传输层会把 `text`、CQ 码和 SnowLuma 的 `markdown` 消息统一转换成业务层文本，因此日常任务解析不依赖具体消息段格式。
+
+## 日志与故障排查
+
+日志默认写入 `snowluma/log/snowluma.log`，每天 0 点切割，旧日志按 `log_backup_days` 清理。
+
+| 现象 | 排查方式 |
+|---|---|
+| 找不到配置文件 | 复制 `config.example.json` 为 `config.json` 并填写必填项 |
+| WebSocket 连接失败 | 检查虚拟机 IP、端口映射、防火墙和 `Test-NetConnection` 结果 |
+| token 鉴权失败 | 检查 `access_token` 是否与 SnowLuma 服务端一致；无 token 时留空 |
+| 收不到小小回复 | 检查 `group_id`、`self_qq`、`bot_qq`，并临时开启 `debug` 查看消息过滤日志 |
+| 任务暂停并提示验证码 | 按通知内容使用挂机号人工点击，验证通过后脚本会继续原任务 |
+| 坊市没有巡查 | 检查 `market_monitor`、运行时间是否在 09:00–24:00，以及管理员开关指令 |
+| 启动后没有立即执行 | 先查看日志中的连接和登录信息，再确认 `group_id` 与账号配置正确 |
+
+## 开发说明
+
+- WebSocket 连接、重连、发送限速和 API 回执位于 `app/snowluma.py`。
+- 业务流程和任务状态机位于 `app/bot.py`。
+- 消息格式兼容和任务状态解析位于 `app/parsers.py`。
+- 启动及定时任务位于 `app/main.py`。
+- 新增解析规则时，建议使用真实聊天消息进行离线回放验证。
+- NapCat 版说明见项目根目录的 [napcat/README.md](../napcat/README.md)。

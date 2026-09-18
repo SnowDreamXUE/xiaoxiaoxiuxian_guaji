@@ -1,12 +1,106 @@
 # 小小修仙挂机机器人
 
 QQ 群聊游戏「小小修仙」的自动挂机机器人项目。
-纯规则驱动，无需 LLM：解析游戏机器人「小小」的回复文本，按状态自动完成每日任务。
+
+项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 和 SnowLuma 共享业务目标，但连接环境彼此独立，可以分别部署、运行和维护。
+
+## 版本说明
+
+| 版本 | 适用环境 | 连接方式 | 说明 |
+|---|---|---|---|
+| [NapCat 版](napcat/README.md) | NapCat 所在主机或云服务器 | OneBot v11 正向 WebSocket | 适合直接连接 NapCat QQ 服务 |
+| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | 适合通过虚拟机 IP 连接 SnowLuma |
+
+两个版本目前都包含同一套主要挂机能力：签到、宗门丹药、宗门任务、悬赏令、秘境探索、游历感悟、灵田收取、晚间查漏、验证码处理和坊市监控。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
+
+## 主要功能
+
+- **状态驱动的每日流程**：启动时和定时任务执行前查询「日常」，只补做未完成项目。
+- **长任务恢复**：悬赏令、秘境探索等任务支持结束提醒、超时结算和重启恢复。
+- **验证码转人工**：检测到表情验证码后通知管理员，并在验证期间暂停新指令。
+- **被动事件处理**：响应灵田成熟、灵界离线储存接近上限等游戏推送。
+- **坊市巡查**：根据游戏内收藏物品检查装备和技能，并按轮次通知管理员。
+- **连接可靠性**：WebSocket 断线自动重连，OneBot API 使用 `echo` 匹配回执，主动指令统一限速。
+- **独立运行**：两个版本各自使用虚拟环境、配置和日志目录，互不覆盖运行状态。
 
 ## 仓库结构
 
-| 目录 | 说明 |
-|---|---|
-| `napcat/` | 当前运行版：直连云服务器 NapCat（OneBot v11 正向 WebSocket），功能、配置与部署说明见 [napcat/README.md](napcat/README.md) |
-| `snowluma/` | SnowLuma 版（开发中） |
-| `doc/` | 需求文档与聊天记录样本（各版本共用） |
+```text
+xiuxian/
+├── README.md                 # 项目总览和版本选择
+├── napcat/                   # NapCat 版本
+│   ├── README.md             # NapCat 部署、配置和故障排查
+│   ├── run.py
+│   ├── config.example.json
+│   ├── requirements.txt
+│   └── app/
+├── snowluma/                 # SnowLuma 版本
+│   ├── README.md             # SnowLuma/VMware 部署、配置和故障排查
+│   ├── run.py
+│   ├── config.example.json
+│   ├── requirements.txt
+│   └── app/
+└── doc/                      # 需求文档和消息样本（如存在）
+```
+
+两个版本的代码结构保持相近：`config.py` 负责配置，`parsers.py` 负责消息解析，`bot.py` 负责业务流程，`main.py` 负责启动和调度；底层 WebSocket 客户端分别位于 `napcat.py` 和 `snowluma.py`。
+
+## 快速开始
+
+### NapCat 版
+
+```powershell
+cd napcat
+py -3.11 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+Copy-Item config.example.json config.json
+# 编辑 config.json 后启动
+.venv\Scripts\python run.py
+```
+
+详细说明见 [napcat/README.md](napcat/README.md)。
+
+### SnowLuma 版
+
+```powershell
+cd snowluma
+py -3.11 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+Copy-Item config.example.json config.json
+# 编辑 config.json，填写虚拟机 WebSocket 地址和账号信息
+.venv\Scripts\python run.py
+```
+
+详细说明见 [snowluma/README.md](snowluma/README.md)。SnowLuma 运行前还需要确认 VMware 网络、端口映射和虚拟机防火墙允许主机访问正向 WebSocket 服务。
+
+## 配置和安全
+
+每个版本目录都提供 `config.example.json`。复制后生成同目录的 `config.json`，再填写群号、挂机号、游戏机器人 QQ、管理员 QQ 和 WebSocket 地址。
+
+- `config.json` 可能包含群号、QQ 号和访问令牌，不要提交到 Git。
+- 项目 `.gitignore` 已忽略两个版本的 `config.json`、`.venv/`、日志和运行时缓存。
+- `access_token` 未配置时可以留空；服务端配置了 token 时，客户端必须填写相同 token。
+- `group_id` 和 `self_qq` 是运行必填项；`bot_qq`、`admin_qq` 建议填写，以减少误收消息并确保通知可达。
+- 两个版本不要共用虚拟环境或配置文件。
+
+## 运行与日志
+
+脚本启动后会：
+
+1. 加载并校验配置。
+2. 连接对应的 OneBot 正向 WebSocket。
+3. 获取当前登录号并校正挂机号配置。
+4. 立即执行一次每日流程。
+5. 按配置执行每日流程、秘境探索、晚间查漏和坊市监控。
+
+日志默认位于对应版本目录的 `log/` 下，按天切割并按配置保留历史日志。出现连接或任务问题时，先查看对应版本日志，再根据版本 README 的故障排查表处理。
+
+## 开发和维护
+
+- 新增或修改任务解析：编辑对应版本的 `app/parsers.py`。
+- 修改任务流程、验证码和坊市逻辑：编辑对应版本的 `app/bot.py`。
+- 修改定时任务：编辑对应版本的 `app/main.py`。
+- 修改 WebSocket 连接、重连、限速或 API 回执：编辑对应版本的底层客户端。
+- 修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。
+
+需求说明和历史消息样本放在 `doc/`（如果本地已配置该目录）中；NapCat 与 SnowLuma 的具体部署差异请分别参考各自 README。
