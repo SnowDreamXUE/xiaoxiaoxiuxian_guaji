@@ -18,13 +18,23 @@ def load_config() -> dict:
     with open(CONFIG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)
     missing = []
+    invalid = []
     if not cfg.get("group_id"):
         missing.append("group_id（修仙群群号）")
     if not str(cfg.get("self_qq")):
         missing.append("self_qq（挂机号QQ）")
     if not str(cfg.get("ws_url", "")).startswith("ws"):
         missing.append("ws_url（NapCat 正向WS地址，如 ws://1.2.3.4:3001）")
+    captcha_notify_mode = str(cfg.get("captcha_notify_mode") or "group").strip().lower()
+    if captcha_notify_mode not in ("group", "private"):
+        invalid.append("captcha_notify_mode（只能是 group 或 private）")
+    else:
+        # 旧配置没有该字段时按群聊处理；同时统一大小写和首尾空格。
+        cfg["captcha_notify_mode"] = captcha_notify_mode
     if missing:
         print("config.json 缺少必填项：" + "、".join(missing))
+        sys.exit(1)
+    if invalid:
+        print("config.json 配置项无效：" + "、".join(invalid))
         sys.exit(1)
     return cfg

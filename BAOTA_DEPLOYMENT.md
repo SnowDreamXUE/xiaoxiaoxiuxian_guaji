@@ -187,7 +187,7 @@ nc -vz NAPCAT_PRIVATE_IP 3001
 - group_id 是正确的修仙群群号
 - bot_qq 是「小小」的 QQ 号
 - self_qq 是挂机号 QQ
-- admin_qq 是能够接收验证码通知的管理员 QQ
+- admin_qq 是能够接收验证码通知的管理员 QQ；`captcha_notify_mode` 可设为 `group`（群聊 @）或 `private`（私聊）
 
 ## 5. 上传项目文件
 
@@ -339,6 +339,7 @@ sudo -u www nano /www/xiuxian_bot/config.json
   "self_qq": 987654321,
   "bot_qq": 111222333,
   "admin_qq": 987654321,
+  "captcha_notify_mode": "group",
   "daily_hour": 8,
   "market_monitor": true,
   "send_interval": 2.0,
@@ -405,7 +406,7 @@ sudo -u www /path/to/python3.11 run.py
 3. 挂机号能够看到「小小」的群消息。
 4. 普通日常指令能收到回复。
 5. 收到“灵界离线储存还有……达到上限”时发送 挖灵石。
-6. 触发表情验证码时，admin_qq 收到通知，人工通过后任务恢复。
+6. 触发表情验证码时，按 `captcha_notify_mode` 向 admin_qq 发送群聊或私聊通知，人工通过后任务恢复。
 7. 服务器重启后，宝塔项目能够自动启动。
 
 ## 9. 宝塔项目守护
@@ -617,4 +618,3 @@ sudo -u www /www/xiuxian_bot/.venv/bin/python run.py
 - [ ] 自动启动和自动重启已开启
 - [ ] 已验证普通指令、验证码和「挖灵石」监听
 - [ ] 服务器时区为 Asia/Shanghai
-

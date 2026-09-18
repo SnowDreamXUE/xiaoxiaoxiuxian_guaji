@@ -5,6 +5,7 @@
   "self_qq": null,
   "bot_qq": null,
   "admin_qq": null,
+  "captcha_notify_mode": "group",
   "daily_hour": 8,
   "market_monitor": true,
   "send_interval": 2.0,

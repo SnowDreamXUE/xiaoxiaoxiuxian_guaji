@@ -80,6 +80,23 @@ class XiuxianBot:
         except Exception as e:
             logger.error("%s发送失败：%s", description, e)
 
+    async def _send_captcha_notice(self, admin, text: str):
+        """按配置将验证码通知发送到群聊或管理员私聊。"""
+        mode = str(self.cfg.get("captcha_notify_mode") or "group").strip().lower()
+        try:
+            if mode == "private":
+                await self.napcat.send_private(text, admin)
+                logger.info("验证码通知已通过私聊发送给管理员 %s", admin)
+                return
+            if mode != "group":
+                logger.warning(
+                    "未知 captcha_notify_mode=%r，验证码通知按群聊发送", mode)
+            await self.napcat.send_group(f"[CQ:at,qq={admin}] {text}")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.error("验证码通知发送失败：%s", e)
+
     # ---------- 消息接收 ----------
 
     async def _on_group_message(self, text: str, user_id, at_me: bool, raw: dict = None):
@@ -169,10 +186,10 @@ class XiuxianBot:
         if not admin:
             logger.warning("未配置 admin_qq，无法发送验证码通知")
             return
-        self._spawn(self._send_group_notice(
-            f"[CQ:at,qq={admin}] ⚠️ 挂机号触发修仙机器人表情验证码，"
-            "请尽快人工使用挂机号点击图中表情对应的按钮完成验证",
-            "验证码通知"))
+        self._spawn(self._send_captcha_notice(
+            admin,
+            "⚠️ 挂机号触发修仙机器人表情验证码，"
+            "请尽快人工使用挂机号点击图中表情对应的按钮完成验证"))
 
     async def wait_reply(self, keywords=None, timeout: float = None):
         """等待小小的下一条回复；人工处理验证码期间暂停超时计时"""

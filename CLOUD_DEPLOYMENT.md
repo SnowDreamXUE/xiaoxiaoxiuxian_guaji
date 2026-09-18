@@ -179,6 +179,7 @@ sudo -u xiuxian nano /opt/xiuxian/config.json
   "self_qq": 987654321,
   "bot_qq": 111222333,
   "admin_qq": 987654321,
+  "captcha_notify_mode": "group",
   "daily_hour": 8,
   "market_monitor": true,
   "send_interval": 2.0,
@@ -199,6 +200,7 @@ sudo -u xiuxian nano /opt/xiuxian/config.json
 | `self_qq` | 挂机 QQ 号。启动后脚本会调用 `get_login_info`，发现不一致时自动校正内存中的值 |
 | `bot_qq` | 游戏机器人「小小」的 QQ 号。填写后只处理它的 @回复，降低误触发概率 |
 | `admin_qq` | 验证码通知接收人。建议填写管理员或挂机号本人 |
+| `captcha_notify_mode` | 验证码通知方式：`group` 在群聊 @ 管理员，`private` 私聊 `admin_qq`；默认 `group` |
 | `daily_hour` | 每日流程触发小时，默认 `8`，使用服务器本地时间 |
 | `market_monitor` | 是否在启动时开启坊市监控，默认 `true` |
 | `send_interval` | 主动发消息的最小间隔，默认 `2.0` 秒；不要随意调得过低 |
@@ -240,7 +242,7 @@ NapCat 登录号：...
 1. 挂机号能看到「小小」的回复。
 2. 「小小」回复中 @ 到挂机号时，日志能看到收到消息。
 3. 收到“灵界离线储存还有……达到上限”提醒时，日志出现“灵界离线储存上限提醒”，并发送 `挖灵石`。
-4. 触发表情验证码时，`admin_qq` 收到通知；人工完成验证后任务继续。
+4. 触发表情验证码时，按 `captcha_notify_mode` 向 `admin_qq` 发送群聊或私聊通知；人工完成验证后任务继续。
 
 ## 7. 使用 systemd 常驻运行
 
@@ -406,11 +408,11 @@ tail -n 100 /opt/xiuxian/log/xiuxian_bot.log
 这是游戏侧的人工验证，不是 Python 或 WebSocket 连接故障。脚本会：
 
 1. 识别验证码文本。
-2. @ `admin_qq` 通知人工点击。
+2. 按 `captcha_notify_mode` 在群聊 @ `admin_qq` 或私聊 `admin_qq` 通知人工点击。
 3. 暂停新的主动指令，最多等待 10 分钟。
 4. 检测到包含「奖励」和「灵石」的通过消息后，恢复被中断的任务。
 
-如果没有收到通知，检查 `admin_qq`、管理员是否在群内，以及日志文件权限。
+如果没有收到通知，检查 `admin_qq`、`captcha_notify_mode`、管理员是否有私聊权限，以及日志文件权限。
 
 ## 11. 上线检查清单
 

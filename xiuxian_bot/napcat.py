@@ -141,8 +141,8 @@ class NapCat:
                     raise ConnectionError(
                         "NapCat 当前未连接，等待重连超时") from e
 
-    async def send_group(self, text: str):
-        """限速发送群消息（防止发送过快触发游戏验证），并校验 NapCat 回执。"""
+    async def _send_message(self, action: str, params: dict, text: str):
+        """限速发送消息，并校验 NapCat 回执。"""
         async with self._send_lock:
             interval = float(self.cfg.get("send_interval", 2.0))
             elapsed = asyncio.get_event_loop().time() - self._last_send
@@ -153,22 +153,36 @@ class NapCat:
             echo = uuid.uuid4().hex
             fut = asyncio.get_event_loop().create_future()
             self._echo_futures[echo] = fut
-            payload = {
-                "action": "send_group_msg",
-                "params": {"group_id": int(self.cfg["group_id"]), "message": text},
-                "echo": echo,
-            }
+            payload = {"action": action, "params": params, "echo": echo}
             try:
                 await ws.send(json.dumps(payload, ensure_ascii=False))
                 resp = await asyncio.wait_for(fut, timeout=15)
                 if resp.get("retcode") != 0:
                     raise RuntimeError(
-                        "send_group_msg 失败 retcode=%s：%s"
-                        % (resp.get("retcode"), resp.get("wording") or resp.get("message"))
+                        "%s 失败 retcode=%s：%s"
+                        % (action,
+                           resp.get("retcode"),
+                           resp.get("wording") or resp.get("message"))
                     )
                 logger.info("→ %s", text)
             finally:
                 self._echo_futures.pop(echo, None)
+
+    async def send_group(self, text: str):
+        """限速发送群消息（防止发送过快触发游戏验证）。"""
+        await self._send_message(
+            "send_group_msg",
+            {"group_id": int(self.cfg["group_id"]), "message": text},
+            text,
+        )
+
+    async def send_private(self, text: str, user_id):
+        """限速发送私聊消息给指定 QQ。"""
+        await self._send_message(
+            "send_private_msg",
+            {"user_id": int(user_id), "message": text},
+            text,
+        )
 
     async def call_api(self, action: str, params: dict = None, timeout: float = 15) -> dict:
         """调用 OneBot API 并返回 data 字段"""
