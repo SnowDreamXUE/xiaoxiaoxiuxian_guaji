@@ -34,22 +34,19 @@
 ## 项目结构
 
 ```
-xiuxian/
-├── run.py                  # 入口：python run.py
-├── config.json             # 运行配置
-├── requirements.txt        # 依赖（仅 websockets）
-├── xiuxian_bot/            # 代码包
-│   ├── config.py           # 配置加载与路径
-│   ├── log_setup.py        # 日志初始化 + 每日切割
-│   ├── parsers.py          # 小小回复文本解析
-│   ├── napcat.py           # OneBot v11 WS 客户端（收发/限速/重连）
-│   ├── bot.py              # 机器人（指令收发 + 各任务流程）
-│   └── main.py             # 启动 + 定时调度
-├── log/                    # 日志目录（自动创建）
-│   └── xiuxian_bot.log     # 当日日志；0 点切割为 2026-09-16_xiuxian_bot.log
-├── CLOUD_DEPLOYMENT.md     # 云服务器详细部署、守护与排障
-├── BAOTA_DEPLOYMENT.md     # 宝塔面板详细部署文档（Python 3.11.x）
-└── doc/                    # 需求文档与聊天记录样本
+napcat/
+├── run.py              # 入口：python run.py
+├── config.json         # 运行配置
+├── requirements.txt    # 依赖（仅 websockets）
+├── app/                # 代码包
+│   ├── config.py       # 配置加载与路径
+│   ├── log_setup.py    # 日志初始化 + 每日切割
+│   ├── parsers.py      # 小小回复文本解析
+│   ├── napcat.py       # OneBot v11 WS 客户端（收发/限速/重连）
+│   ├── bot.py          # 机器人（指令收发 + 各任务流程）
+│   └── main.py         # 启动 + 定时调度
+└── log/                # 日志目录（自动创建）
+    └── xiuxian_bot.log # 当日日志；0 点切割为 2026-09-16_xiuxian_bot.log
 ```
 
 ### 坊市监控（基于游戏内收藏）
@@ -82,7 +79,7 @@ xiuxian/
 
 ## 部署
 
-运行环境固定使用 Python `3.11.x`。云服务器从零部署、NapCat 连接方式、systemd 守护、端口安全和故障排查请参阅：[云服务器详细部署文档](CLOUD_DEPLOYMENT.md)；宝塔面板部署请参阅：[宝塔部署文档](BAOTA_DEPLOYMENT.md)。
+运行环境固定使用 Python `3.11.x`。
 
 ### 前置：NapCat（云服务器）
 
@@ -94,6 +91,7 @@ xiuxian/
 ### 本地运行
 
 ```powershell
+cd napcat
 py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 # 复制示例配置并填写
@@ -104,9 +102,9 @@ Copy-Item config.example.json config.json
 
 ### 宝塔面板部署（Linux 服务器）
 
-宝塔完整配置、Python 3.11.x 安装、项目守护和排障步骤见：[BAOTA_DEPLOYMENT.md](BAOTA_DEPLOYMENT.md)。简要要求如下：
+简要要求如下：
 
-1. 上传 `run.py`、`xiuxian_bot/`、`requirements.txt` 和配置文件至 `/www/xiuxian_bot/`
+1. 上传仓库 `napcat/` 目录下的 `run.py`、`app/`、`requirements.txt` 和配置文件至 `/www/xiuxian_bot/`
 2. 宝塔 → Python 项目 → 添加项目，Python 环境必须选择 `3.11.x`
 3. 启动文件选择 `run.py`，项目目录选择 `/www/xiuxian_bot`
 4. 安装 `/www/xiuxian_bot/requirements.txt` 中的依赖，并使用独立运行用户
@@ -142,6 +140,6 @@ Copy-Item config.example.json config.json
 
 ## 开发备忘
 
-- 任务流程依据与回复样本见 `doc/小小修仙挂机脚本需求.md`
-- 新增定时任务：在 `xiuxian_bot/main.py` 的 `schedule_items` 表中添加一行
-- 新增回复解析：统一放 `xiuxian_bot/parsers.py`，用真实聊天文本编写用例验证
+- 任务流程依据与回复样本见 `../doc/小小修仙挂机脚本需求.md`
+- 新增定时任务：在 `app/main.py` 的 `schedule_items` 表中添加一行
+- 新增回复解析：统一放 `app/parsers.py`，用真实聊天文本编写用例验证

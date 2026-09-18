@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""python -m xiuxian_bot 入口"""
+"""python -m app 入口"""
 
 import asyncio
 

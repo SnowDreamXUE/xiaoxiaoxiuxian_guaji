@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-# 包位于 项目根/xiuxian_bot/，配置与日志均在项目根目录
+# 包位于 项目根/napcat/app/，配置与日志均在 napcat/ 目录
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(PACKAGE_DIR)
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.json")

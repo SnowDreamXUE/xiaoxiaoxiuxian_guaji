@@ -4,14 +4,14 @@
 
 使用：
   python run.py            （本地 / 宝塔 Python 项目「命令行启动」填 run.py）
-  python -m xiuxian_bot    （等效）
+  python -m app            （等效）
 
-配置见项目根目录 config.json；流程说明见 doc/小小修仙挂机脚本需求.md
+配置见 napcat/ 目录下 config.json；流程说明见 doc/小小修仙挂机脚本需求.md
 """
 
 import asyncio
 
-from xiuxian_bot.main import main
+from app.main import main
 
 if __name__ == "__main__":
     try:
