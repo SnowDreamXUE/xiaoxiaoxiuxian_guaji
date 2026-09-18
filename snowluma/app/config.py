@@ -1,0 +1,40 @@
+# -*- coding: utf-8 -*-
+"""SnowLuma 配置加载与项目路径。"""
+
+import json
+import os
+import sys
+
+PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(PACKAGE_DIR)
+CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.json")
+
+
+def load_config() -> dict:
+    if not os.path.exists(CONFIG_PATH):
+        print(f"未找到配置文件 {CONFIG_PATH}，请先复制 config.example.json 为 config.json 并填写")
+        sys.exit(1)
+    with open(CONFIG_PATH, encoding="utf-8") as f:
+        cfg = json.load(f)
+    ws_url = str(cfg.get("ws_url", "")).strip()
+    if not ws_url.startswith(("ws://", "wss://")):
+        print("config.json 的 ws_url 必须是 ws:// 或 wss:// 地址")
+        sys.exit(1)
+    cfg["ws_url"] = ws_url
+    cfg.setdefault("access_token", "")
+    required = ("group_id", "self_qq")
+    missing = [key for key in required if not cfg.get(key)]
+    if missing:
+        print("config.json 缺少必填项：" + "、".join(missing))
+        sys.exit(1)
+    mode = str(cfg.get("captcha_notify_mode") or "group").strip().lower()
+    if mode not in ("group", "private"):
+        print("config.json 的 captcha_notify_mode 只能是 group 或 private")
+        sys.exit(1)
+    cfg["captcha_notify_mode"] = mode
+    cfg.setdefault("reconnect_initial_seconds", 5)
+    cfg.setdefault("reconnect_max_seconds", 60)
+    cfg.setdefault("send_interval", 2.0)
+    cfg.setdefault("api_timeout", 15)
+    cfg.setdefault("reply_timeout", 60)
+    return cfg

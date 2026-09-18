@@ -1,0 +1,17 @@
+{
+  "ws_url": "ws://192.168.229.130:3001",
+  "access_token": "",
+  "group_id": null,
+  "self_qq": null,
+  "bot_qq": null,
+  "admin_qq": null,
+  "captcha_notify_mode": "group",
+  "daily_hour": 8,
+  "market_monitor": true,
+  "send_interval": 2.0,
+  "api_timeout": 15,
+  "reply_timeout": 60,
+  "debug": true,
+  "log_file": "log/snowluma.log",
+  "log_backup_days": 30
+}
