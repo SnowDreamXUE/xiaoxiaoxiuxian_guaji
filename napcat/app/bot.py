@@ -117,7 +117,7 @@ class XiuxianBot:
             self._spawn(self.collect_farm())
             return
         # 长时任务完成是主动推送，不可交给正在等待普通指令回复的流程处理。
-        if "悬赏令已结束" in text:
+        if "悬赏令已结束" in text or "可前往结算" in text:
             logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
             self.bounty_done_q.put_nowait(text)
             return
@@ -392,11 +392,49 @@ class XiuxianBot:
     async def _settle_bounty(self):
         """执行悬赏令结算并记录结果。"""
         r = await self.cmd("悬赏令结算")
-        if "任务达成" in r:
-            m = re.search(r"增加修为(\d+)", r)
+        if "任务达成" in r or "悬赏令结算成功" in r:
+            m = re.search(r"增加修为[：:]?\s*(\d+)", r)
             logger.info("悬赏令结算完成 ✔ 增加修为 %s", m.group(1) if m else "?")
         else:
             logger.error("悬赏令结算异常（可能任务失败），原样记录：%s", r[:150])
+
+    async def _restore_default_state_if_complete(
+            self, task_name: str, status: DailyStatus = None):
+        """全部完成且空闲时恢复配置的默认状态。"""
+        if status is None:
+            r = await self.cmd("日常")
+            status = parse_daily(r)
+            logger.info(
+                "%s结算后复核：%s",
+                task_name,
+                daily_summary(status),
+            )
+        else:
+            logger.info(
+                "%s已确认日常状态：%s",
+                task_name,
+                daily_summary(status),
+            )
+
+        if not status.daily_complete:
+            logger.warning(
+                "%s仍有未完成日常，不恢复默认状态：%s",
+                task_name,
+                daily_summary(status),
+            )
+            return
+
+        if status.state != "空闲中":
+            logger.info(
+                "%s当前状态为 %s，不执行默认状态恢复",
+                task_name,
+                status.state,
+            )
+            return
+
+        default_state = str(self.cfg.get("default_state") or "闭关")
+        await self.cmd(default_state)
+        logger.info("%s已恢复默认状态：%s", task_name, default_state)
 
     async def _resume_active_bounty(self):
         """重启恢复进行中的悬赏令：等待结束通知后结算。"""
@@ -407,7 +445,8 @@ class XiuxianBot:
         except asyncio.TimeoutError:
             logger.warning("恢复悬赏令等待超时，尝试直接结算")
         await self._settle_bounty()
-        logger.info("重启恢复悬赏令处理完成；任务开始前的闭关状态未知，保持当前状态")
+        await self._restore_default_state_if_complete("悬赏令")
+        logger.info("重启恢复悬赏令处理完成")
 
     # ---------- 冷却类任务：灵田收取 / 游历感悟 ----------
 
@@ -536,7 +575,8 @@ class XiuxianBot:
             logger.warning("恢复秘境等待超时，尝试直接结算")
         r = await self.cmd("秘境结算")
         logger.info("重启恢复秘境结算：%s", r[:100])
-        logger.info("重启恢复秘境处理完成；任务开始前的闭关状态未知，保持当前状态")
+        await self._restore_default_state_if_complete("秘境")
+        logger.info("重启恢复秘境处理完成")
 
     async def _restore_seclusion(self, original_state: str):
         """按原状态恢复闭关"""
@@ -685,6 +725,7 @@ class XiuxianBot:
             await self.napcat.send_group("当前日常任务均已完成")
             await self.handle_cooldown_tasks(daily_text)
             await self._maybe_explore_secret_realm(st, original_state)
+            await self._restore_default_state_if_complete("每日流程", st)
             return
 
         # 1. 修仙签到

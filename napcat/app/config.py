@@ -31,6 +31,14 @@ def load_config() -> dict:
     else:
         # 旧配置没有该字段时按群聊处理；同时统一大小写和首尾空格。
         cfg["captcha_notify_mode"] = captcha_notify_mode
+    default_state = str(cfg.get("default_state") or "闭关").strip()
+    if default_state not in ("闭关", "宗门闭关"):
+        invalid.append("default_state（只能是 闭关 或 宗门闭关）")
+    else:
+        cfg["default_state"] = default_state
+    cfg.setdefault("send_interval", 2.0)
+    cfg.setdefault("api_timeout", 15)
+    cfg.setdefault("reply_timeout", 60)
     if missing:
         print("config.json 缺少必填项：" + "、".join(missing))
         sys.exit(1)

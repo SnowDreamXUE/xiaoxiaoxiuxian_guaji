@@ -16,6 +16,7 @@ class DailyStatus:
     realm_done: bool = False     # 探索秘境：今日已探
     bounty_in_progress: bool = False  # 当前正在进行悬赏令
     realm_in_progress: bool = False   # 当前正在探索秘境
+    daily_complete: bool = False      # 每日固定任务和秘境均已完成
 
 
 @dataclass
@@ -41,6 +42,13 @@ def parse_daily(text: str) -> DailyStatus:
     st.realm_done = bool(re.search(r"✅\s*探索秘境/探索秘域[：:]\s*今日已探", text))
     st.bounty_in_progress = st.state.startswith("悬赏令")
     st.realm_in_progress = st.state.startswith("探索秘境")
+    st.daily_complete = (
+        st.signed
+        and st.pill_done
+        and st.sect_left == 0
+        and st.bounty_left == 0
+        and st.realm_done
+    )
     return st
 
 
