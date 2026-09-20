@@ -195,17 +195,25 @@ def parse_farm(text: str):
 _ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
 
 
+def _parse_market_name(value: str) -> str:
+    """提取坊市 Markdown 链接标题；旧格式没有链接时保留原文本。"""
+    m = re.search(r"\[([^\]]+)\]\([^)]*\)", value)
+    name = m.group(1) if m else value
+    return name.translate(str.maketrans("", "", _ZERO_WIDTH)).strip()
+
+
 def parse_market_favorites(text: str):
     """解析「坊市查看装备/技能」回复中的收藏物品（⭐ 置顶行）→ [(名称, 有货, 价格)]
-    有货行：⭐价格:600万 无上仙器 苦难行衣
-    无货行：⭐无货 仙阶上品 真龙九变
+    有货行：⭐价格:600万 无上仙器 防具 [苦难行衣](...)
+    无货行：⭐无货 无上仙器 防具 [苦难行衣](...)
     无 ⭐ 前缀的普通 listing 行忽略
     """
     result = []
-    for line in text.split("\n"):
+    for line in text.splitlines():
         line = line.strip()
         if not line.startswith("⭐"):
             continue
+
         name = price = None
         m = re.match(r"⭐\s*价格[：:]\s*(\S+)\s+(\S+)\s+(.*)$", line)
         if m:
@@ -215,9 +223,11 @@ def parse_market_favorites(text: str):
             m = re.match(r"⭐\s*无货\s+(\S+)\s+(.*)$", line)
             if m:
                 name = m.group(2)
+
         if name is None:
             continue
-        name = name.translate(str.maketrans("", "", _ZERO_WIDTH)).strip()
+
+        name = _parse_market_name(name)
         if name:
             result.append((name, price is not None, price))
     return result
