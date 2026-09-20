@@ -158,13 +158,16 @@ class SnowLumaBot:
             self._spawn(self.collect_farm())
             return
         # 长时任务完成是主动推送，不可交给正在等待普通指令回复的流程处理。
-        if "悬赏令已结束" in text or "可前往结算" in text:
-            logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
-            self.bounty_done_q.put_nowait(text)
-            return
-        if "秘境已结束" in text:
+        # SnowLuma 的秘境提醒也会使用「可前往结算」，必须先按任务上下文分流。
+        if "秘境已结束" in text or (
+                "秘境" in text and "可前往结算" in text):
             logger.info("收到秘境结束提醒，交给秘境结算通道")
             self.realm_done_q.put_nowait(text)
+            return
+        if "悬赏令已结束" in text or (
+                "悬赏令" in text and "可前往结算" in text):
+            logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
+            self.bounty_done_q.put_nowait(text)
             return
         # 表情验证码：放入当前回复队列作为暂停标记，并通知管理员人工处理
         if any(k in text for k in CAPTCHA_KEYS):
