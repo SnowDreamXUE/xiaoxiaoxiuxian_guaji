@@ -6,6 +6,7 @@
   "bot_qq": null,
   "admin_qq": null,
   "captcha_notify_mode": "group",
+  "default_state": "闭关",
   "daily_hour": 8,
   "market_monitor": true,
   "send_interval": 2.0,

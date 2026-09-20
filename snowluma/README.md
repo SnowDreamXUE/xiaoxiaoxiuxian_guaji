@@ -133,6 +133,7 @@ Copy-Item config.example.json config.json
 | `bot_qq` | 否 | 小小修仙机器人 QQ，建议填写 |
 | `admin_qq` | 否 | 验证码和坊市通知接收人 |
 | `captcha_notify_mode` | 否 | `group` 为群聊通知，`private` 为私聊通知，默认 `group` |
+| `default_state` | 否 | 长流程重启恢复并确认日常全部完成、当前空闲时恢复的默认状态，可选 `闭关` 或 `宗门闭关`，默认 `闭关` |
 | `daily_hour` | 否 | 每日流程执行小时，默认 `8` |
 | `market_monitor` | 否 | 是否启动坊市监控，默认 `true` |
 | `send_interval` | 否 | 指令发送间隔，默认 `2.0` 秒 |

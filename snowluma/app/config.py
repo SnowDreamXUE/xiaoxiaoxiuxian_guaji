@@ -32,6 +32,11 @@ def load_config() -> dict:
         print("config.json 的 captcha_notify_mode 只能是 group 或 private")
         sys.exit(1)
     cfg["captcha_notify_mode"] = mode
+    default_state = str(cfg.get("default_state") or "闭关").strip()
+    if default_state not in ("闭关", "宗门闭关"):
+        print("config.json 的 default_state 只能是 闭关 或 宗门闭关")
+        sys.exit(1)
+    cfg["default_state"] = default_state
     cfg.setdefault("reconnect_initial_seconds", 5)
     cfg.setdefault("reconnect_max_seconds", 60)
     cfg.setdefault("send_interval", 2.0)
