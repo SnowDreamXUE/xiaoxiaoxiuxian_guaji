@@ -54,20 +54,38 @@ def get_message_text(data: dict) -> str:
     return ""
 
 
+def _label_pattern(name: str) -> str:
+    """匹配普通文本标签和 SnowLuma 生成的 Markdown 链接标签。"""
+    return rf"(?:{re.escape(name)}|\[{re.escape(name)}\]\([^)]*\))"
+
+
 def parse_daily(text: str) -> DailyStatus:
     st = DailyStatus()
     m = re.search(r"当前状态[：:]\s*(\S+)", text)
     if m:
         st.state = m.group(1).strip()
-    st.signed = "✅ 修仙签到" in text
-    st.pill_done = "✅ 宗门丹药领取" in text
-    m = re.search(r"宗门任务[：:]\s*剩\s*(\d+)\s*/\s*4", text)
+
+    signed_label = _label_pattern("修仙签到")
+    pill_label = _label_pattern("宗门丹药领取")
+    st.signed = bool(re.search(rf"✅\s*{signed_label}(?:[：:]|$)", text))
+    st.pill_done = bool(re.search(rf"✅\s*{pill_label}(?:[：:]|$)", text))
+
+    sect_label = _label_pattern("宗门任务")
+    m = re.search(rf"{sect_label}[：:]\s*剩\s*(\d+)\s*/\s*4", text)
     if m:
         st.sect_left = int(m.group(1))
-    m = re.search(r"悬赏令(?:刷新|结算)[：:]\s*剩\s*(\d+)\s*/\s*3", text)
+
+    bounty_labels = "|".join(
+        _label_pattern(name) for name in ("悬赏令刷新", "悬赏令结算")
+    )
+    m = re.search(rf"(?:{bounty_labels})[：:]\s*剩\s*(\d+)\s*/\s*3", text)
     if m:
         st.bounty_left = int(m.group(1))
-    st.realm_done = bool(re.search(r"✅\s*探索秘境/探索秘域[：:]\s*今日已探", text))
+
+    realm_label = _label_pattern("探索秘境/探索秘域")
+    st.realm_done = bool(
+        re.search(rf"✅\s*{realm_label}[：:]\s*今日已探", text)
+    )
     st.bounty_in_progress = st.state.startswith("悬赏令")
     st.realm_in_progress = st.state.startswith("探索秘境")
     st.daily_complete = (
