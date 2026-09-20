@@ -53,6 +53,7 @@ class XiuxianBot:
         # 串行化所有主动操作（每日流程 / 灵田收取 / 定时游历），
         # 避免并发发送指令导致回复串扰；长时任务的纯等待阶段会临时释放它。
         self.op_lock = asyncio.Lock()
+        self._last_command_sent_at: dict[str, float] = {}
         self._bg_tasks = set()
         # 验证码状态：验证码期间暂停新指令，原指令等待人工验证后继续
         self._captcha_until = 0.0
@@ -270,14 +271,34 @@ class XiuxianBot:
     # ---------- 宗门任务 ----------
 
     async def refresh_task(self) -> str:
-        """刷新任务直至返回新任务详情（处理 60s 冷却，等待而非撞墙）"""
-        r = await self.cmd("宗门任务刷新")
-        while "时间还没到" in r:
-            n = parse_cooldown_seconds(r)
-            logger.info("刷新冷却中，剩余 %d 秒，等待后重发", n)
-            await asyncio.sleep(n + 2)
-            r = await self.cmd("宗门任务刷新")
-        return r
+        """刷新任务直至返回新任务详情，正常刷新之间至少间隔 60 秒。"""
+        command = "宗门任务刷新"
+        interval = 61.0
+        last_sent = self._last_command_sent_at.get(command)
+        if last_sent is not None:
+            elapsed = asyncio.get_running_loop().time() - last_sent
+            if elapsed < interval:
+                wait_seconds = interval - elapsed
+                logger.info(
+                    "宗门任务刷新未到发送间隔，等待 %.0f 秒后重发",
+                    wait_seconds,
+                )
+                await asyncio.sleep(wait_seconds)
+
+        while True:
+            self._last_command_sent_at[command] = asyncio.get_running_loop().time()
+            r = await self.cmd(command)
+            if "时间还没到" not in r:
+                return r
+
+            cooldown = parse_cooldown_seconds(r)
+            wait_seconds = cooldown
+            logger.info(
+                "刷新冷却中，剩余 %d 秒，等待 %.0f 秒后重发",
+                cooldown,
+                wait_seconds,
+            )
+            await asyncio.sleep(wait_seconds)
 
     async def do_sect_tasks(self, st: DailyStatus):
         state = st.state
