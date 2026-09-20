@@ -76,9 +76,10 @@ def parse_daily(text: str) -> DailyStatus:
         st.sect_left = int(m.group(1))
 
     bounty_labels = "|".join(
-        _label_pattern(name) for name in ("悬赏令刷新", "悬赏令结算")
+        _label_pattern(name)
+        for name in ("悬赏令刷新", "悬赏令结算", "悬赏令")
     )
-    m = re.search(rf"(?:{bounty_labels})[：:]\s*剩\s*(\d+)\s*/\s*3", text)
+    m = re.search(rf"(?:{bounty_labels})[：:]?\s*剩\s*(\d+)\s*/\s*3", text)
     if m:
         st.bounty_left = int(m.group(1))
 
@@ -122,22 +123,28 @@ def parse_task_type(text: str):
 def parse_bounty_list(text: str):
     """解析「🌠·天机悬赏令🌠」任务列表 → [BountyTask]"""
     tasks = []
-    marks = list(re.finditer(r"悬赏([壹贰叁])[·•・]", text))
+    marker = (
+        r"(?:悬赏(?P<plain>[壹贰叁])|"
+        r"\[悬赏(?P<link>[壹贰叁])\]\([^)]*\))"
+        r"\s*[·•・]"
+    )
+    marks = list(re.finditer(marker, text))
     num_map = {"壹": 1, "贰": 2, "叁": 3}
     for i, m in enumerate(marks):
         seg = text[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(text)]
         r_rate = re.search(r"成功率[：:]\s*(\d+)\s*%", seg)
-        r_reward = re.search(r"基础奖励\s*(\d+)\s*修为", seg)
+        r_reward = re.search(r"基础奖励[：:]?\s*(\d+)\s*修为", seg)
         if r_rate and r_reward:
+            numeral = m.group("plain") or m.group("link")
             tasks.append(
-                BountyTask(num_map[m.group(1)], int(r_rate.group(1)), int(r_reward.group(1)))
+                BountyTask(num_map[numeral], int(r_rate.group(1)), int(r_reward.group(1)))
             )
     return tasks
 
 
 def parse_minutes(text: str):
-    """「预计时间：5.0分钟（原10分钟）」→ 5.0"""
-    m = re.search(r"预计时间[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
+    """解析任务回复中的预计耗时，兼容「预计时间」和「预计耗时」。"""
+    m = re.search(r"预计(?:时间|耗时)[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
     return float(m.group(1)) if m else None
 
 

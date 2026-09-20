@@ -158,7 +158,7 @@ class SnowLumaBot:
             self._spawn(self.collect_farm())
             return
         # 长时任务完成是主动推送，不可交给正在等待普通指令回复的流程处理。
-        if "悬赏令已结束" in text:
+        if "悬赏令已结束" in text or "可前往结算" in text:
             logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
             self.bounty_done_q.put_nowait(text)
             return
@@ -433,8 +433,8 @@ class SnowLumaBot:
     async def _settle_bounty(self):
         """执行悬赏令结算并记录结果。"""
         r = await self.cmd("悬赏令结算")
-        if "任务达成" in r:
-            m = re.search(r"增加修为(\d+)", r)
+        if "任务达成" in r or "悬赏令结算成功" in r:
+            m = re.search(r"增加修为[：:]?\s*(\d+)", r)
             logger.info("悬赏令结算完成 ✔ 增加修为 %s", m.group(1) if m else "?")
         else:
             logger.error("悬赏令结算异常（可能任务失败），原样记录：%s", r[:150])
