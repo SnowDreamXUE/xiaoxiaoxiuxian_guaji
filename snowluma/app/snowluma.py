@@ -89,6 +89,12 @@ class SnowLuma:
                 future.set_result(data)
             return
 
+        if (
+            data.get("post_type") == "meta_event"
+            and data.get("meta_event_type") == "heartbeat"
+        ):
+            return
+
         logger.debug("← SnowLuma 原始消息：%s", json.dumps(data, ensure_ascii=False))
         # region debug-point daily-message-shape
         if data.get("post_type") == "message":
