@@ -314,7 +314,7 @@ class SnowLumaBot:
     async def refresh_task(self) -> str:
         """刷新任务直至返回新任务详情，正常刷新之间至少间隔 60 秒。"""
         command = "宗门任务刷新"
-        interval = 60.0
+        interval = 61.0
         last_sent = self._last_command_sent_at.get(command)
         if last_sent is not None:
             elapsed = asyncio.get_running_loop().time() - last_sent
@@ -333,8 +333,7 @@ class SnowLumaBot:
                 return r
 
             cooldown = parse_cooldown_seconds(r)
-            elapsed = asyncio.get_running_loop().time() - self._last_command_sent_at[command]
-            wait_seconds = max(cooldown, interval - elapsed)
+            wait_seconds = cooldown
             logger.info(
                 "刷新冷却中，剩余 %d 秒，等待 %.0f 秒后重发",
                 cooldown,
