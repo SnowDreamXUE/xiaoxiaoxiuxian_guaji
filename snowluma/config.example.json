@@ -12,6 +12,13 @@
   "send_interval": 2.0,
   "api_timeout": 15,
   "reply_timeout": 60,
+  "captcha_ai_enabled": true,
+  "captcha_ai_api_key": "",
+  "captcha_ai_base_url": "https://api.siliconflow.cn/v1",
+  "captcha_ai_model": "Qwen/Qwen3-VL-32B-Instruct",
+  "captcha_ai_timeout": 60,
+  "captcha_ai_confidence_threshold": 0.8,
+  "captcha_click_action": "click_inline_keyboard_button",
   "debug": true,
   "log_file": "log/snowluma.log",
   "log_backup_days": 30

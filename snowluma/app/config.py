@@ -42,4 +42,11 @@ def load_config() -> dict:
     cfg.setdefault("send_interval", 2.0)
     cfg.setdefault("api_timeout", 15)
     cfg.setdefault("reply_timeout", 60)
+    cfg.setdefault('captcha_ai_enabled', True)
+    cfg.setdefault('captcha_ai_api_key', '')
+    cfg.setdefault('captcha_ai_base_url', 'https://api.siliconflow.cn/v1')
+    cfg.setdefault('captcha_ai_model', 'Qwen/Qwen3-VL-32B-Instruct')
+    cfg.setdefault('captcha_ai_timeout', 60)
+    cfg.setdefault('captcha_ai_confidence_threshold', 0.80)
+    cfg.setdefault('captcha_click_action', 'click_inline_keyboard_button')
     return cfg

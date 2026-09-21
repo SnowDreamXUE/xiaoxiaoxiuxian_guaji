@@ -21,7 +21,7 @@ SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机
 | 灵界离线储存 | 接近上限时自动发送“挖灵石”结算 |
 | 晚间查漏 | 每日 22:00 检查遗漏任务 |
 | 坊市监控 | 按收藏物品巡查装备和技能，发现有货时通知管理员 |
-| 验证码处理 | 在群聊或私聊通知管理员，暂停任务并在验证通过后恢复 |
+| 验证码处理 | 优先调用硅基流动视觉模型识别并通过 SnowLuma action 点击；识别或点击失败时通知管理员人工处理 |
 
 脚本启动后会先查询登录信息、校正运行账号，然后立即执行一次状态驱动的每日流程。已经完成的任务会自动跳过，不会因为重启重复执行；普通每日流程直接使用首次「日常」查询结果，不会重复发送「日常」。悬赏令或秘境重启恢复结算后，会重新查询「日常」，只有全部完成且当前为空闲时才恢复 `default_state`。
 
@@ -140,6 +140,13 @@ Copy-Item config.example.json config.json
 | `send_interval` | 否 | 指令发送间隔，默认 `2.0` 秒 |
 | `api_timeout` | 否 | OneBot API 回执超时，默认 `15` 秒 |
 | `reply_timeout` | 否 | 等待小小回复超时，默认 `60` 秒 |
+| `captcha_ai_enabled` | 否 | 是否启用验证码 AI 自动识别，默认 `true` |
+| `captcha_ai_api_key` | 否 | 硅基流动 API Key；留空时自动回退人工处理 |
+| `captcha_ai_base_url` | 否 | 视觉模型接口地址，默认 `https://api.siliconflow.cn/v1` |
+| `captcha_ai_model` | 否 | 视觉模型名称，默认使用已测试的 `Qwen/Qwen3-VL-32B-Instruct` |
+| `captcha_ai_timeout` | 否 | AI 请求超时秒数，默认 `60` |
+| `captcha_ai_confidence_threshold` | 否 | AI 结果最低置信度，默认 `0.8` |
+| `captcha_click_action` | 否 | SnowLuma 点击 action，默认 `click_inline_keyboard_button` |
 | `debug` | 否 | 是否输出调试日志，默认 `true` |
 | `log_file` | 否 | 日志文件路径，默认 `log/snowluma.log` |
 | `log_backup_days` | 否 | 日志保留天数，默认 `30` |
@@ -169,7 +176,7 @@ SnowLuma 的传输层会把 `text`、CQ 码和 SnowLuma 的 `markdown` 消息统
 | WebSocket 连接失败 | 检查虚拟机 IP、端口映射、防火墙和 `Test-NetConnection` 结果 |
 | token 鉴权失败 | 检查 `access_token` 是否与 SnowLuma 服务端一致；无 token 时留空 |
 | 收不到小小回复 | 检查 `group_id`、`self_qq`、`bot_qq`，并临时开启 `debug` 查看消息过滤日志 |
-| 任务暂停并提示验证码 | 按通知内容使用挂机号人工点击，验证通过后脚本会继续原任务 |
+| 任务暂停并提示验证码 | 先查看 AI 识别/点击日志；AI 失败时按通知内容使用挂机号人工点击，验证通过后脚本会继续原任务 |
 | 坊市没有巡查 | 检查 `market_monitor`、运行时间是否在 09:00–24:00，以及管理员开关指令 |
 | 启动后没有立即执行 | 先查看日志中的连接和登录信息，再确认 `group_id` 与账号配置正确 |
 

@@ -7,6 +7,7 @@ import logging
 import re
 from datetime import datetime, timedelta
 
+from .captcha import CaptchaAI, CaptchaError, extract_challenge
 from .snowluma import SnowLuma
 from .parsers import (
     DailyStatus,
@@ -61,6 +62,8 @@ class SnowLumaBot:
         self._last_captcha_notify = None
         self._captcha_cleared = asyncio.Event()
         self._captcha_cleared.set()
+        self._captcha_ai = CaptchaAI(cfg)
+        self._captcha_solve_lock = asyncio.Lock()
         # 坊市监控：收藏物品名 → 连续有货轮次（第 1、3、5…轮提醒，第 2、4…轮不提醒）
         self._market_consecutive: dict = {}
         self._market_monitor_task = None
@@ -169,11 +172,17 @@ class SnowLumaBot:
             logger.info("收到悬赏令结束提醒，交给悬赏结算通道")
             self.bounty_done_q.put_nowait(text)
             return
-        # 表情验证码：放入当前回复队列作为暂停标记，并通知管理员人工处理
+        # 表情验证码：首次出现时后台尝试 AI 识别和点击；
+        # 首次点击未通过而再次出现验证码时，直接判定失败并转人工。
         if any(k in text for k in CAPTCHA_KEYS):
+            captcha_pending = not self._captcha_cleared.is_set()
             self._captcha_cleared.clear()
-            await self._notify_captcha(text)
             self.reply_q.put_nowait(text)
+            if captcha_pending:
+                logger.warning("验证码首次自动验证失败，收到第二次验证码，转人工处理")
+                self._spawn(self._notify_captcha(text))
+            else:
+                self._spawn(self._solve_captcha(raw, text))
             return
         # 验证码通过后只解除暂停；原指令流程继续等待实际回复
         if (not self._captcha_cleared.is_set()
@@ -217,6 +226,39 @@ class SnowLumaBot:
                 f"[CQ:at,qq={user_id}] 坊市监控{state}{suffix}",
                 "坊市监控状态通知")
             await self.set_market_monitor(enabled, immediate=enabled)
+
+    async def _solve_captcha(self, raw: dict, text: str):
+        '''后台处理一次验证码；识别或点击失败时回退到人工通知。'''
+        try:
+            challenge = extract_challenge(raw)
+            # 同一时间只提交一个按钮，避免重复点击和多个验证码事件串扰。
+            async with self._captcha_solve_lock:
+                result = await asyncio.to_thread(self._captcha_ai.solve, challenge)
+                params = self._captcha_ai.click_params(challenge, result)
+                action = str(
+                    self.cfg.get('captcha_click_action')
+                    or 'click_inline_keyboard_button'
+                ).strip()
+                if not action:
+                    raise CaptchaError('未配置 captcha_click_action')
+                await self.client.call_api(
+                    action,
+                    params,
+                    timeout=float(self.cfg.get('api_timeout', 15)),
+                )
+            logger.info(
+                '验证码 AI 已提交按钮 %s（置信度 %.3f），等待验证结果',
+                result['button_id'],
+                result['confidence'],
+            )
+        except asyncio.CancelledError:
+            raise
+        except CaptchaError as error:
+            logger.warning('验证码 AI 处理失败，转人工：%s', error)
+            await self._notify_captcha(text)
+        except Exception as error:
+            logger.exception('验证码 AI 点击失败，转人工：%s', error)
+            await self._notify_captcha(text)
 
     async def _notify_captcha(self, text: str):
         """表情验证码：@管理员人工处理；10 分钟内不重复通知，但持续拦截指令"""
