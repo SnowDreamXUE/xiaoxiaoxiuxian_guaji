@@ -548,7 +548,7 @@ class XiuxianBot:
             await self.cmd("宗门出关")
         self._drain_queue(self.realm_done_q)
         r = await self.cmd("探索秘境")
-        if not any(marker in r for marker in ("秘境昭告", "秘境通告")):
+        if not any(marker in r for marker in ("秘境昭告", "秘境通告", "秘境诏令")):
             logger.warning("未能进入秘境（可能今日已探索）：%s", r[:100])
             await self._restore_seclusion(original_state)
             return
