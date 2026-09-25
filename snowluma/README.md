@@ -16,6 +16,7 @@ SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机
 | 宗门任务 | 按任务优先级执行，处理刷新冷却和状态恢复 |
 | 悬赏令 | 按成功率和修为奖励选择任务，支持重启后恢复等待与结算 |
 | 秘境探索 | 每日 12:31 执行；进入按「道友已…：地点」结构判定（秘境标题变化不影响），结束提醒按任务上下文分流；支持重启补做和进行中任务恢复 |
+| 双修 | 每日 10:00 按名单依次发送「双修 道号」；自身次数达上限直接停止，对方次数达上限切换下一位，名单遍历完停止 |
 | 游历感悟 | 根据冷却状态执行或安排后续执行 |
 | 灵田收取 | 清单主动收取，并响应“灵田已成熟”推送 |
 | 灵界离线储存 | 接近上限时自动发送“挖灵石”结算 |
@@ -31,6 +32,7 @@ SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机
 |---|---|
 | 启动时 | 立即执行一次每日流程 |
 | `daily_hour` | 执行每日流程，默认 `08:00` |
+| `10:00` | 双修（开启 `dual_cultivation` 后执行） |
 | `12:31` | 秘境探索 |
 | `22:00` | 晚间查漏 |
 | `09:00–24:00` | 坊市监控，开启后每 8 分钟巡查 |
@@ -137,6 +139,7 @@ Copy-Item config.example.json config.json
 | `default_state` | 否 | 长流程重启恢复并确认日常全部完成、当前空闲时恢复的默认状态；普通每日流程也会在首次查询确认全部完成且空闲时恢复，可选 `闭关` 或 `宗门闭关`，默认 `闭关` |
 | `daily_hour` | 否 | 每日流程执行小时，默认 `8` |
 | `market_monitor` | 否 | 是否启动坊市监控，默认 `true` |
+| `dual_cultivation` | 否 | 是否启用每日 10:00 自动双修，默认 `false`；名单见 `dual_partners.json` |
 | `send_interval` | 否 | 指令发送间隔，默认 `2.0` 秒 |
 | `api_timeout` | 否 | OneBot API 回执超时，默认 `15` 秒 |
 | `reply_timeout` | 否 | 等待小小回复超时，默认 `60` 秒 |
@@ -152,6 +155,22 @@ Copy-Item config.example.json config.json
 | `log_backup_days` | 否 | 日志保留天数，默认 `30` |
 
 `config.json` 含有群号、QQ 号和 token，已被 `.gitignore` 忽略。请只提交 `config.example.json`，不要提交真实配置。
+
+### 双修名单
+
+开启 `dual_cultivation` 后，每日 10:00 按 `snowluma/dual_partners.json` 名单依次发送「双修 道号」：
+
+```json
+[
+  { "id": "道号一", "count": 5 },
+  { "id": "道号二", "count": 3 }
+]
+```
+
+- `id` 为双修道号，`count` 为计划次数，按数组顺序依次执行
+- 收到「道友今天双修次数已经到达上限！」：忽略名单剩余次数，直接停止
+- 收到「对方今天双修次数已经到达上限！」：切换下一位；名单遍历完停止
+- 名单文件已被 `.gitignore` 忽略，可复制 `dual_partners.example.json` 后填写
 
 ## SnowLuma 与 NapCat 的差异
 

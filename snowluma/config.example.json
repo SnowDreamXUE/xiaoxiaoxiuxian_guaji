@@ -9,6 +9,7 @@
   "default_state": "闭关",
   "daily_hour": 8,
   "market_monitor": true,
+  "dual_cultivation": false,
   "send_interval": 2.0,
   "api_timeout": 15,
   "reply_timeout": 60,

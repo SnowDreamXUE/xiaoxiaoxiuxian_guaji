@@ -79,6 +79,10 @@ async def main():
             (12, 31, bot.explore_secret_realm, "秘境探索"),
             (22, 0, bot.nightly_check, "晚间查漏"),
         ]
+        if cfg.get("dual_cultivation", False):
+            schedule_items.append((10, 0, bot.run_dual_cultivation, "双修"))
+        else:
+            logger.info("双修功能未开启（config.json dual_cultivation=false）")
 
         while True:
             now = datetime.now()

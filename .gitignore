@@ -10,6 +10,9 @@ log/
 # 本地私密配置（含群号/QQ/token，勿提交）
 config.json
 
+# 双修道号名单（个人数据，勿提交）
+dual_partners.json
+
 # 内部资料
 doc/
 test/

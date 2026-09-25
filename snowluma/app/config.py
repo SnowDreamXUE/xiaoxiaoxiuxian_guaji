@@ -2,12 +2,16 @@
 """SnowLuma 配置加载与项目路径。"""
 
 import json
+import logging
 import os
 import sys
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(PACKAGE_DIR)
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.json")
+DUAL_PARTNERS_PATH = os.path.join(PROJECT_ROOT, "dual_partners.json")
+
+logger = logging.getLogger("snowluma")
 
 
 def load_config() -> dict:
@@ -37,6 +41,7 @@ def load_config() -> dict:
         print("config.json 的 default_state 只能是 闭关 或 宗门闭关")
         sys.exit(1)
     cfg["default_state"] = default_state
+    cfg.setdefault("dual_cultivation", False)
     cfg.setdefault("reconnect_initial_seconds", 5)
     cfg.setdefault("reconnect_max_seconds", 60)
     cfg.setdefault("send_interval", 2.0)
@@ -50,3 +55,35 @@ def load_config() -> dict:
     cfg.setdefault('captcha_ai_confidence_threshold', 0.80)
     cfg.setdefault('captcha_click_action', 'click_inline_keyboard_button')
     return cfg
+
+
+def load_dual_partners():
+    """读取双修道号名单 dual_partners.json → [(道号, 次数)]。
+
+    格式：[{"id": "道号", "count": 次数}, ...]；文件缺失或无有效项时返回 []。
+    """
+    if not os.path.exists(DUAL_PARTNERS_PATH):
+        logger.warning("未找到双修名单 %s", DUAL_PARTNERS_PATH)
+        return []
+    try:
+        with open(DUAL_PARTNERS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        logger.error("双修名单读取失败：%s", e)
+        return []
+    if not isinstance(data, list):
+        logger.error("双修名单格式错误：顶层必须是数组")
+        return []
+    partners = []
+    for idx, item in enumerate(data, start=1):
+        if not isinstance(item, dict):
+            logger.warning("双修名单第 %d 项不是对象，已跳过", idx)
+            continue
+        dao_id = str(item.get("id", "")).strip()
+        count = item.get("count")
+        if (not dao_id or not isinstance(count, int)
+                or isinstance(count, bool) or count <= 0):
+            logger.warning("双修名单第 %d 项缺少有效 id/count，已跳过", idx)
+            continue
+        partners.append((dao_id, count))
+    return partners
