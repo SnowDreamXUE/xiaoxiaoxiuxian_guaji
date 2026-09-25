@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """SnowLuma 消息文本解析"""
 
 import re
@@ -146,6 +146,23 @@ def parse_minutes(text: str):
     """解析任务回复中的预计耗时，兼容「预计时间」和「预计耗时」。"""
     m = re.search(r"预计(?:时间|耗时)[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
     return float(m.group(1)) if m else None
+
+
+def parse_realm_entry(text: str):
+    """解析「探索秘境」进入回复 → (是否进入, 秘境名, 探索分钟数)
+
+    标题与时长标签持续变化（秘境昭告/通告/诏令/启程/妖域通牒；
+    探索时长/勘历天时/蚀时探索/妖时流转…），因此按固定结构识别：
+    进入行「道友已…：<地点>」判定进入成功；时长行「⏳ …：N分钟」
+    尽力解析，未识别到时返回 None，由调用方使用默认时长。
+    """
+    realm_name = None
+    m = re.search(r"道友已[^\n：:]*[：:]\s*(\S+)", text)
+    if m:
+        realm_name = m.group(1)
+    m = re.search(r"⏳[^\n：:]*[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
+    minutes = float(m.group(1)) if m else None
+    return realm_name is not None, realm_name, minutes
 
 
 def parse_cooldown_seconds(text: str):

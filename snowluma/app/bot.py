@@ -19,6 +19,7 @@ from .parsers import (
     parse_daily,
     parse_market_favorites,
     parse_minutes,
+    parse_realm_entry,
     parse_task_type,
     parse_youlai,
 )
@@ -625,15 +626,16 @@ class SnowLumaBot:
             await self.cmd("宗门出关")
         self._drain_queue(self.realm_done_q)
         r = await self.cmd("探索秘境")
-        if not any(marker in r for marker in (
-                "秘境昭告", "秘境通告", "秘境诏令", "秘境启程")):
+        # 标题持续变化（昭告/通告/诏令/启程/妖域通牒…），按「道友已…：地点」结构判定进入
+        entered, realm_name, minutes = parse_realm_entry(r)
+        if not entered:
             logger.warning("未能进入秘境（可能今日已探索）：%s", r[:100])
             await self._restore_seclusion(original_state)
             return
-        # 兼容多种时长格式："⏳ 探索时长：60.0分钟（原需120.0分钟）" / "⏳ 勘历天时：60分钟"
-        m = re.search(r"⏳[^\n：:]*[：:]\s*(\d+(?:\.\d+)?)\s*分钟", r)
-        minutes = float(m.group(1)) if m else 120.0
-        logger.info("已踏入秘境，探索时长 %.1f 分钟，等待结束提醒", minutes)
+        if minutes is None:
+            minutes = 120.0
+        logger.info("已踏入秘境【%s】，探索时长 %.1f 分钟，等待结束提醒",
+                    realm_name or "未知", minutes)
         try:
             await self.wait_task_completion(
                 self.realm_done_q, timeout=minutes * 60 + 300)
