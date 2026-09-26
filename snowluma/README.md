@@ -189,7 +189,7 @@ Copy-Item config.example.json config.json
 | 连接对象 | VMware 虚拟机中的 SnowLuma | NapCat QQ 服务 |
 | 连接方式 | OneBot v11 正向 WebSocket | OneBot v11 正向 WebSocket |
 | 主要差异 | 需要处理虚拟机 IP、端口和 Markdown 消息段 | 通常连接本机或云服务器地址 |
-| 业务代码 | `app/bot/`（Mixin 子包）、`app/parsers.py` | `app/bot.py`、`app/parsers.py` |
+| 业务代码 | `app/bot/`（Mixin 子包）、`app/parsers.py` | `app/bot/`（Mixin 子包）、`app/parsers.py` |
 | 运行环境 | `snowluma/.venv` | `napcat/.venv` |
 | 配置文件 | `snowluma/config.json` | `napcat/config.json` |
 

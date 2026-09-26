@@ -45,7 +45,17 @@ napcat/
 │   ├── log_setup.py    # 日志初始化 + 每日切割
 │   ├── parsers.py      # 小小回复文本解析
 │   ├── napcat.py       # OneBot v11 WS 客户端（收发/限速/重连）
-│   ├── bot.py          # 机器人（指令收发 + 各任务流程）
+│   ├── bot/            # 机器人（Mixin 按功能域拆分）
+│   │   ├── __init__.py # XiuxianBot 组装
+│   │   ├── base.py     # 共享状态、通知发送与指令收发
+│   │   ├── messaging.py # 消息路由、管理员指令与验证码通知
+│   │   ├── sect.py     # 宗门任务
+│   │   ├── bounty.py   # 悬赏令
+│   │   ├── cooldown.py # 灵田收取、游历感悟
+│   │   ├── dual.py     # 双修
+│   │   ├── realm.py    # 秘境探索
+│   │   ├── market.py   # 坊市监控
+│   │   └── daily.py    # 每日流程、晚间查漏
 │   └── main.py         # 启动 + 定时调度
 └── log/                # 日志目录（自动创建）
     └── xiuxian_bot.log # 当日日志；0 点切割为 2026-09-16_xiuxian_bot.log

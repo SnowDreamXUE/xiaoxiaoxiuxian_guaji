@@ -1,0 +1,26 @@
+# -*- coding: utf-8 -*-
+"""挂机机器人：按功能域拆分为 Mixin，组装为 XiuxianBot。"""
+
+from .base import BaseMixin
+from .messaging import MessagingMixin
+from .sect import SectMixin
+from .bounty import BountyMixin
+from .cooldown import CooldownMixin
+from .dual import DualMixin
+from .realm import RealmMixin
+from .market import MarketMixin
+from .daily import DailyMixin
+
+
+class XiuxianBot(
+    BaseMixin,
+    MessagingMixin,
+    SectMixin,
+    BountyMixin,
+    CooldownMixin,
+    DualMixin,
+    RealmMixin,
+    MarketMixin,
+    DailyMixin,
+):
+    pass
