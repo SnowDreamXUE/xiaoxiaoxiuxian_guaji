@@ -51,7 +51,17 @@ snowluma/
 │   ├── log_setup.py      # 日志初始化与每日切割
 │   ├── parsers.py        # 普通文本、CQ 码和 Markdown 消息解析
 │   ├── snowluma.py       # SnowLuma OneBot WebSocket 客户端、重连和 API 回执
-│   ├── bot.py            # 指令收发、日常流程、验证码和坊市监控
+│   ├── bot/              # 挂机机器人（Mixin 按功能域拆分）
+│   │   ├── __init__.py   # SnowLumaBot 组装
+│   │   ├── base.py       # 共享状态、通知发送与指令收发
+│   │   ├── messaging.py  # 消息路由、管理员指令、验证码与离线储存
+│   │   ├── sect.py       # 宗门任务
+│   │   ├── bounty.py     # 悬赏令
+│   │   ├── cooldown.py   # 灵田收取、游历感悟
+│   │   ├── dual.py       # 双修
+│   │   ├── realm.py      # 秘境探索
+│   │   ├── market.py     # 坊市监控
+│   │   └── daily.py      # 每日流程、晚间查漏
 │   └── main.py           # 启动、登录同步和定时调度
 └── log/                  # 运行时自动创建的日志目录
 ```
@@ -179,7 +189,7 @@ Copy-Item config.example.json config.json
 | 连接对象 | VMware 虚拟机中的 SnowLuma | NapCat QQ 服务 |
 | 连接方式 | OneBot v11 正向 WebSocket | OneBot v11 正向 WebSocket |
 | 主要差异 | 需要处理虚拟机 IP、端口和 Markdown 消息段 | 通常连接本机或云服务器地址 |
-| 业务代码 | `app/bot.py`、`app/parsers.py` | `app/bot.py`、`app/parsers.py` |
+| 业务代码 | `app/bot/`（Mixin 子包）、`app/parsers.py` | `app/bot.py`、`app/parsers.py` |
 | 运行环境 | `snowluma/.venv` | `napcat/.venv` |
 | 配置文件 | `snowluma/config.json` | `napcat/config.json` |
 
@@ -202,7 +212,7 @@ SnowLuma 的传输层会把 `text`、CQ 码和 SnowLuma 的 `markdown` 消息统
 ## 开发说明
 
 - WebSocket 连接、重连、发送限速和 API 回执位于 `app/snowluma.py`。
-- 业务流程和任务状态机位于 `app/bot.py`。
+- 业务流程和任务状态机位于 `app/bot/`，按功能域拆分为 Mixin 模块（base/messaging/sect/bounty/cooldown/dual/realm/market/daily）。
 - 消息格式兼容和任务状态解析位于 `app/parsers.py`。
 - 启动及定时任务位于 `app/main.py`。
 - 新增解析规则时，建议使用真实聊天消息进行离线回放验证。
