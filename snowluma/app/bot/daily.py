@@ -20,10 +20,12 @@ class DailyMixin:
             st = parse_daily(r)
             logger.info("晚间状态：%s", daily_summary(st))
             if st.bounty_in_progress:
-                await self._resume_active_bounty()
+                st = parse_daily(await self._resume_active_bounty())
+                await self._restore_default_state_if_complete("悬赏令", st)
                 return
             if st.realm_in_progress:
-                await self._resume_active_secret_realm()
+                st = parse_daily(await self._resume_active_secret_realm())
+                await self._restore_default_state_if_complete("秘境", st)
                 return
             four_done = (st.signed and st.pill_done
                          and st.sect_left == 0 and st.bounty_left == 0)
@@ -55,13 +57,16 @@ class DailyMixin:
         logger.info("当前状态：%s", daily_summary(st))
         original_state = st.state
 
-        # 重启恢复：进行中的悬赏令/秘境优先等待结束并结算，不能重新接取或探索
+        # 重启恢复：进行中的悬赏令/秘境优先等待结束并结算，不能重新接取或探索；
+        # 结算改变任务状态，重新查询后继续执行剩余流程（剩余悬赏、冷却任务与收尾）
         if st.bounty_in_progress:
-            await self._resume_active_bounty()
-            return
-        if st.realm_in_progress:
-            await self._resume_active_secret_realm()
-            return
+            daily_text = await self._resume_active_bounty()
+            st = parse_daily(daily_text)
+            original_state = f'{str(self.cfg.get("default_state") or "闭关")}中'
+        elif st.realm_in_progress:
+            daily_text = await self._resume_active_secret_realm()
+            st = parse_daily(daily_text)
+            original_state = f'{str(self.cfg.get("default_state") or "闭关")}中'
 
         # 四项日常均已完成：群内提示后仅处理冷却类任务（游历/灵田）
         if st.signed and st.pill_done and st.sect_left == 0 and st.bounty_left == 0:

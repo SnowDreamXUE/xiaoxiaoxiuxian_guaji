@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 from ..parsers import (
     DailyStatus,
+    daily_summary,
     parse_daily,
     parse_realm_entry,
 )
@@ -36,8 +37,9 @@ class RealmMixin:
             r = await self.cmd("日常")
             st = parse_daily(r)
             if st.bounty_in_progress:
-                await self._resume_active_bounty()
-            elif st.realm_in_progress:
+                # 悬赏进行中：先恢复结算，再按最新状态判断秘境
+                st = parse_daily(await self._resume_active_bounty())
+            if st.realm_in_progress:
                 await self._resume_active_secret_realm()
             elif st.realm_done:
                 logger.info("今日秘境已探索，跳过重复探索")
@@ -80,7 +82,7 @@ class RealmMixin:
         await self._restore_seclusion(original_state)
 
     async def _resume_active_secret_realm(self):
-        """重启恢复进行中的秘境：等待结束通知后结算。"""
+        """重启恢复进行中的秘境：等待结束通知后结算，返回结算后的日常回复。"""
         logger.warning("检测到秘境探索进行中，恢复等待结束通知")
         try:
             await self.wait_task_completion(
@@ -89,8 +91,9 @@ class RealmMixin:
             logger.warning("恢复秘境等待超时，尝试直接结算")
         r = await self.cmd("秘境结算")
         logger.info("重启恢复秘境结算：%s", r[:100])
-        await self._restore_default_state_if_complete("秘境")
-        logger.info("重启恢复秘境处理完成")
+        r = await self.cmd("日常")
+        logger.info("秘境结算后复核：%s", daily_summary(parse_daily(r)))
+        return r
 
     async def _restore_seclusion(self, original_state: str):
         """按原状态恢复闭关"""

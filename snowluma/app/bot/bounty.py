@@ -6,7 +6,9 @@ import logging
 import re
 from ..parsers import (
     DailyStatus,
+    daily_summary,
     parse_bounty_list,
+    parse_daily,
     parse_minutes,
 )
 
@@ -73,7 +75,7 @@ class BountyMixin:
             logger.error("悬赏令结算异常（可能任务失败），原样记录：%s", r[:150])
 
     async def _resume_active_bounty(self):
-        """重启恢复进行中的悬赏令：等待结束通知后结算。"""
+        """重启恢复进行中的悬赏令：等待结束通知后结算，返回结算后的日常回复。"""
         logger.warning("检测到悬赏令进行中，恢复等待结束通知")
         try:
             await self.wait_task_completion(
@@ -81,5 +83,6 @@ class BountyMixin:
         except asyncio.TimeoutError:
             logger.warning("恢复悬赏令等待超时，尝试直接结算")
         await self._settle_bounty()
-        await self._restore_default_state_if_complete("悬赏令")
-        logger.info("重启恢复悬赏令处理完成")
+        r = await self.cmd("日常")
+        logger.info("悬赏令结算后复核：%s", daily_summary(parse_daily(r)))
+        return r
