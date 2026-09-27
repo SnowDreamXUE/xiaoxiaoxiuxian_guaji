@@ -15,6 +15,8 @@ OFFLINE_STORAGE_ALERT_KEYS = ("灵界离线储存还有", "达到上限")
 MINING_COMMAND = "挖灵石"
 # 验证码待处理窗口：此期间拦截所有指令发送，等待人工点击
 CAPTCHA_BLOCK_SECONDS = 600
+# 验证码校验失败后等待此时间再解除拦截、继续原指令流程
+CAPTCHA_FAIL_RESUME_SECONDS = 60
 
 logger = logging.getLogger("snowluma")
 
@@ -108,6 +110,16 @@ class MessagingMixin:
             self._captcha_cleared.set()
             logger.info("验证码已人工通过（%s），继续等待原指令回复", text.strip()[:40])
             return
+        # 验证码校验失败：等待 60 秒后解除拦截，让原指令流程继续等待回复；
+        # 游戏不会补发原指令回复，超时后由 cmd 的重发机制恢复流程。
+        if (not self._captcha_cleared.is_set()
+                and "验证码不正确" in text):
+            logger.warning(
+                "验证码校验失败，%d 秒后解除拦截并继续流程",
+                CAPTCHA_FAIL_RESUME_SECONDS,
+            )
+            self._spawn(self._resume_after_captcha_failure())
+            return
         # 被动事件：离线储存即将到上限时只发送结算指令，不处理挖矿回复。
         if all(key in text for key in OFFLINE_STORAGE_ALERT_KEYS):
             logger.info("收到灵界离线储存上限提醒，发送「%s」", MINING_COMMAND)
@@ -193,3 +205,11 @@ class MessagingMixin:
             admin,
             "⚠️ 挂机号触发修仙机器人表情验证码，"
             "请尽快人工使用挂机号点击图中表情对应的按钮完成验证"))
+
+    async def _resume_after_captcha_failure(self):
+        """验证码校验失败：等待后解除拦截并复位通知去重，让原流程继续。"""
+        await asyncio.sleep(CAPTCHA_FAIL_RESUME_SECONDS)
+        self._captcha_until = 0.0
+        self._last_captcha_notify = None
+        self._captcha_cleared.set()
+        logger.info("验证码校验失败恢复完成，继续原指令流程")
