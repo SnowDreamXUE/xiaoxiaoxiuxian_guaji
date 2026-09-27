@@ -2,16 +2,16 @@
 
 QQ 群聊游戏「小小修仙」的自动挂机机器人项目。
 
-项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 和 SnowLuma 共享业务目标，但连接环境彼此独立，可以分别部署、运行和维护。
+项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 与 SnowLuma 两个版本曾共享同一套业务目标；NapCat 版因无头协议的官方风控风险已废弃，现由 SnowLuma 版独立维护。
 
 ## 版本说明
 
 | 版本 | 适用环境 | 连接方式 | 说明 |
 |---|---|---|---|
-| [NapCat 版](napcat/README.md) | NapCat 所在主机或云服务器 | OneBot v11 正向 WebSocket | 适合直接连接 NapCat QQ 服务 |
-| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | 适合通过虚拟机 IP 连接 SnowLuma |
+| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | **推荐**，主维护版本 |
+| [NapCat 版](napcat/README.md)（已废弃） | NapCat 所在主机或云服务器 | OneBot v11 正向 WebSocket | NapCat 使用无头协议，易被官方检测风控；已停止更新，仅作历史参考 |
 
-两个版本目前都包含同一套主要挂机能力：签到、宗门丹药、宗门任务、悬赏令、秘境探索、游历感悟、灵田收取、晚间查漏、验证码处理和坊市监控。两者均支持 `default_state`，长流程重启恢复并确认日常全部完成且当前空闲后，会恢复为 `闭关` 或 `宗门闭关`。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
+SnowLuma 是当前唯一维护的版本，包含全部主要挂机能力：签到、宗门丹药、宗门任务、悬赏令、秘境探索、双修、游历感悟、灵田收取、晚间查漏、验证码处理和坊市监控，支持 `default_state`（长流程重启恢复并确认日常全部完成且当前空闲后，恢复为 `闭关` 或 `宗门闭关`）。NapCat 版因风控风险已废弃，不再同步新功能。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
 
 ## 主要功能
 
@@ -28,7 +28,7 @@ QQ 群聊游戏「小小修仙」的自动挂机机器人项目。
 ```text
 xiuxian/
 ├── README.md                 # 项目总览和版本选择
-├── napcat/                   # NapCat 版本
+├── napcat/                   # NapCat 版本（已废弃，仅历史参考）
 │   ├── README.md             # NapCat 部署、配置和故障排查
 │   ├── run.py
 │   ├── config.example.json
@@ -47,7 +47,9 @@ xiuxian/
 
 ## 快速开始
 
-### NapCat 版
+### NapCat 版（已废弃）
+
+> NapCat 使用无头协议，易被官方检测风控，本版本已停止更新。历史部署步骤如下，仅作参考。
 
 ```powershell
 cd napcat
