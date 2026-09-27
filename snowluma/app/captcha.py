@@ -2,12 +2,15 @@
 """表情验证码解析、视觉识别和 SnowLuma 点击参数构造。"""
 
 import json
+import logging
 import re
 
 try:
     from openai import OpenAI
 except ImportError:  # 允许未安装 SDK 时继续走人工兜底流程
     OpenAI = None
+
+logger = logging.getLogger("snowluma")
 
 
 class CaptchaError(RuntimeError):
@@ -172,6 +175,10 @@ class CaptchaAI:
             "无法确定时 button_id 和 label 返回 null，confidence 返回 0。"
             f"候选项：{json.dumps(choices, ensure_ascii=False)}"
         )
+        logger.debug(
+            "验证码 AI 请求：model=%s prompt=%s image_url=%s",
+            self.model, prompt, challenge["image_url"],
+        )
 
         try:
             client = OpenAI(
@@ -203,6 +210,7 @@ class CaptchaAI:
         content = _content_to_text(choices_result[0].message.content)
         if not content:
             raise CaptchaError("模型没有返回文本结果")
+        logger.debug("验证码 AI 返回：%s", content)
         result = _parse_model_json(content)
 
         button_id = result.get("button_id")
