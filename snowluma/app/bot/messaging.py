@@ -98,7 +98,8 @@ class MessagingMixin:
             self.reply_q.put_nowait(text)
             if captcha_pending:
                 logger.warning("验证码首次自动验证失败，收到第二次验证码，转人工处理")
-                self._spawn(self._notify_captcha(text))
+                self._spawn(self._notify_captcha(
+                    text, "AI自动验证失败，收到第二次验证码"))
             else:
                 self._spawn(self._solve_captcha(raw, text))
             return
@@ -183,27 +184,29 @@ class MessagingMixin:
             raise
         except CaptchaError as error:
             logger.warning('验证码 AI 处理失败，转人工：%s', error)
-            await self._notify_captcha(text)
+            await self._notify_captcha(text, f"AI识别失败：{error}")
         except Exception as error:
             logger.exception('验证码 AI 点击失败，转人工：%s', error)
-            await self._notify_captcha(text)
+            await self._notify_captcha(
+                text, f"AI点击异常：{str(error)[:80]}")
 
-    async def _notify_captcha(self, text: str):
-        """表情验证码：@管理员人工处理；10 分钟内不重复通知，但持续拦截指令"""
+    async def _notify_captcha(self, text: str, reason: str):
+        """表情验证码：@管理员人工处理并注明提醒原因；10 分钟内不重复通知，但持续拦截指令"""
         now = asyncio.get_event_loop().time()
         self._captcha_until = now + CAPTCHA_BLOCK_SECONDS
         if self._last_captcha_notify is not None and now < self._last_captcha_notify + CAPTCHA_BLOCK_SECONDS:
-            logger.warning("验证码仍未人工处理：%s", text[:60].replace("\n", " "))
+            logger.warning("验证码仍未人工处理（%s）：%s", reason, text[:60].replace("\n", " "))
             return
         self._last_captcha_notify = now
-        logger.error("遇到表情验证码，需人工点击：%s", text[:80].replace("\n", " "))
+        logger.error("遇到表情验证码（%s），需人工点击：%s", reason, text[:80].replace("\n", " "))
         admin = self.cfg.get("admin_qq")
         if not admin:
             logger.warning("未配置 admin_qq，无法发送验证码通知")
             return
         self._spawn(self._send_captcha_notice(
             admin,
-            "⚠️ 挂机号触发修仙机器人表情验证码，"
+            f"⚠️ 挂机号触发修仙机器人表情验证码\n"
+            f"提醒原因：{reason}\n"
             "请尽快人工使用挂机号点击图中表情对应的按钮完成验证"))
 
     async def _resume_after_captcha_failure(self):
