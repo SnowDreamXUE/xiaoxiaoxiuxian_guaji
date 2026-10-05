@@ -1,5 +1,5 @@
 {
-  "ws_url": "ws://192.168.229.130:3001",
+  "ws_url": "ws://127.0.0.1:3001",
   "access_token": "",
   "group_id": null,
   "self_qq": null,

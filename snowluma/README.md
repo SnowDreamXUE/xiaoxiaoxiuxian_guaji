@@ -4,7 +4,7 @@
 
 SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机上的脚本连接虚拟机地址；业务流程、配置字段和 NapCat 版保持一致，方便切换和同步维护。
 
-> 当前开发环境示例地址为 `ws://192.168.229.130:3001`。不同机器请根据虚拟机实际 IP 和端口修改 `config.json`。
+> 示例地址为 `ws://127.0.0.1:3001`。不同机器请根据虚拟机实际 IP 和端口修改 `config.json`。
 
 ## 功能
 
@@ -84,7 +84,7 @@ SnowLuma 与 NapCat 使用独立的虚拟环境和配置文件，可以分别运
 
    ```json
    {
-     "ws_url": "ws://192.168.229.130:3001",
+     "ws_url": "ws://<虚拟机IP>:3001",
      "access_token": ""
    }
    ```
@@ -94,7 +94,7 @@ SnowLuma 与 NapCat 使用独立的虚拟环境和配置文件，可以分别运
 Windows 主机可以使用以下命令检查端口是否可访问：
 
 ```powershell
-Test-NetConnection 192.168.229.130 -Port 3001
+Test-NetConnection <虚拟机IP> -Port 3001
 ```
 
 `TcpTestSucceeded` 为 `True` 后，再启动挂机脚本。

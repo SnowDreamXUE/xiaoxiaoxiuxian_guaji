@@ -16,6 +16,6 @@ dual_partners.json
 # 内部资料
 doc/
 test/
-.trae/rules/git-commit-message.md
+.trae/
 
 SpaceLikes/

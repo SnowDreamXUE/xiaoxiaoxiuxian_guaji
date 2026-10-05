@@ -40,7 +40,6 @@ xiuxian/
 │   ├── config.example.json
 │   ├── requirements.txt
 │   └── app/
-└── doc/                      # 需求文档和消息样本（如存在）
 ```
 
 两个版本的代码结构保持相近：`config.py` 负责配置，`parsers.py` 负责消息解析，`bot.py` 负责业务流程，`main.py` 负责启动和调度；底层 WebSocket 客户端分别位于 `napcat.py` 和 `snowluma.py`。
@@ -105,4 +104,4 @@ Copy-Item config.example.json config.json
 - 修改 WebSocket 连接、重连、限速或 API 回执：编辑对应版本的底层客户端。
 - 修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。
 
-需求说明和历史消息样本放在 `doc/`（如果本地已配置该目录）中；NapCat 与 SnowLuma 的具体部署差异请分别参考各自 README。
+NapCat 与 SnowLuma 的具体部署差异请分别参考各自 README。
