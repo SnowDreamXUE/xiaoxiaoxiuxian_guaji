@@ -13,6 +13,9 @@ config.json
 # 双修道号名单（个人数据，勿提交）
 dual_partners.json
 
+# 通用指令配置（个人数据，勿提交）
+custom_commands.json
+
 # 内部资料
 doc/
 test/

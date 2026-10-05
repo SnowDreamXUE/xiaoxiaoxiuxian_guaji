@@ -4,12 +4,17 @@
 import json
 import logging
 import os
+import re
 import sys
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(PACKAGE_DIR)
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.json")
 DUAL_PARTNERS_PATH = os.path.join(PROJECT_ROOT, "dual_partners.json")
+CUSTOM_COMMANDS_PATH = os.path.join(PROJECT_ROOT, "custom_commands.json")
+
+# 通用指令执行时间格式：HH:MM（24 小时制）
+CUSTOM_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 logger = logging.getLogger("snowluma")
 
@@ -87,3 +92,50 @@ def load_dual_partners():
             continue
         partners.append((dao_id, count))
     return partners
+
+
+def load_custom_commands() -> list:
+    """读取通用指令配置 custom_commands.json → [{time, command, count, interval}]。
+
+    文件缺失或无有效项时返回 []（功能停用，不影响主流程）。
+    """
+    if not os.path.exists(CUSTOM_COMMANDS_PATH):
+        return []
+    try:
+        with open(CUSTOM_COMMANDS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        logger.error("通用指令配置读取失败：%s", e)
+        return []
+    if not isinstance(data, list):
+        logger.error("通用指令配置格式错误：顶层必须是数组")
+        return []
+    entries = []
+    for idx, item in enumerate(data, start=1):
+        if not isinstance(item, dict):
+            logger.warning("通用指令第 %d 项不是对象，已跳过", idx)
+            continue
+        time_str = str(item.get("time", "")).strip()
+        command = str(item.get("command", "")).strip()
+        if not CUSTOM_TIME_RE.match(time_str) or not command:
+            logger.warning(
+                "通用指令第 %d 项缺少有效 time/command，已跳过", idx)
+            continue
+        try:
+            count = int(item.get("count", 1))
+            interval = float(item.get("interval", 0))
+        except (TypeError, ValueError):
+            logger.warning(
+                "通用指令第 %d 项 count/interval 不是数字，已跳过", idx)
+            continue
+        if count < 1 or interval < 0:
+            logger.warning(
+                "通用指令第 %d 项 count/interval 非法，已跳过", idx)
+            continue
+        entries.append({
+            "time": time_str,
+            "command": command,
+            "count": count,
+            "interval": interval,
+        })
+    return entries

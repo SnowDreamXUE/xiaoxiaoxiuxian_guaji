@@ -67,6 +67,7 @@ async def main():
 
         logger.info("等待 5 秒让连接稳定后开始挂机流程")
         await asyncio.sleep(5)
+        bot._spawn(bot.custom_commands_loop())
         await _run_with_retries(bot.run_daily, "每日流程")
 
         if cfg.get("market_monitor", True):

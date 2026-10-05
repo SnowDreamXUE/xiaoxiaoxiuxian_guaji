@@ -10,6 +10,7 @@ from .dual import DualMixin
 from .realm import RealmMixin
 from .market import MarketMixin
 from .daily import DailyMixin
+from .custom import CustomCommandsMixin
 
 
 class SnowLumaBot(
@@ -22,5 +23,6 @@ class SnowLumaBot(
     RealmMixin,
     MarketMixin,
     DailyMixin,
+    CustomCommandsMixin,
 ):
     pass
