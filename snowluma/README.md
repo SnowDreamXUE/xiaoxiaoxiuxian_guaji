@@ -1,5 +1,7 @@
 # 小小修仙 QQ 挂机机器人（SnowLuma 版）
 
+> 本项目仅供学习交流使用，自动挂机存在账号风控与封禁风险，使用前请阅读根目录 README 的[免责声明](../README.md#免责声明)。
+
 运行在 VMware 虚拟机 SnowLuma 环境上的小小修仙自动挂机脚本。
 
 SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机上的脚本连接虚拟机地址；业务流程、配置字段和 NapCat 版保持一致，方便切换和同步维护。
