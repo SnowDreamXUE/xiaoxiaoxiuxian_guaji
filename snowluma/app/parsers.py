@@ -203,6 +203,28 @@ def parse_youlai(text: str):
     return _parse_cooldown_line(text, "游历感悟")
 
 
+def parse_beichuangong(text: str):
+    """被传功行（拜师后替代游历感悟）→ ("ready"|"cooldown"|None, timedelta|None)
+    格式示例：
+      ⏳ 被传功：22小时7分 后可再被传功
+      ⏳ 被传功 ：44小时58分42秒 后可再被传功
+    行存在但没有剩余时间时视为可被传功。
+    """
+    m = re.search(r"[✅⏳❌]\s*被传功\s*[：:][^\n]*", text)
+    if not m:
+        return None, None
+    line = m.group(0)
+    h = re.search(r"(\d+(?:\.\d+)?)\s*小时", line)
+    mi = re.search(r"(\d+)\s*分", line)
+    if h or mi:
+        td = timedelta(
+            hours=float(h.group(1)) if h else 0,
+            minutes=int(mi.group(1)) if mi else 0,
+        )
+        return "cooldown", td
+    return "ready", None
+
+
 def parse_farm(text: str):
     """灵田收取行 → ("ready"|"cooldown"|None, timedelta|None)"""
     return _parse_cooldown_line(text, "灵田收取")

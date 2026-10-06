@@ -46,6 +46,11 @@ def load_config() -> dict:
         print("config.json 的 default_state 只能是 闭关 或 宗门闭关")
         sys.exit(1)
     cfg["default_state"] = default_state
+    master_qq = str(cfg.get("master_qq") or "").strip()
+    if master_qq and not master_qq.isdigit():
+        print("config.json 的 master_qq 只能是 QQ 号数字")
+        sys.exit(1)
+    cfg["master_qq"] = int(master_qq) if master_qq else None
     cfg.setdefault("dual_cultivation", False)
     cfg.setdefault("reconnect_initial_seconds", 5)
     cfg.setdefault("reconnect_max_seconds", 60)

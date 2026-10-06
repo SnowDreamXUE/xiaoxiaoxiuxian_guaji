@@ -40,6 +40,8 @@ class BaseMixin:
         self._market_consecutive: dict = {}
         self._market_monitor_task = None
         self._market_control_lock = asyncio.Lock()
+        # 被传功提醒：master_qq 已配置时默认开启，可由管理员指令运行时开关
+        self._beichuangong_enabled = bool(cfg.get("master_qq"))
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""

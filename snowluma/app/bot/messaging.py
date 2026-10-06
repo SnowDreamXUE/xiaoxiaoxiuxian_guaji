@@ -133,14 +133,24 @@ class MessagingMixin:
     async def _handle_admin_command(self, text: str, user_id) -> bool:
         """处理仅管理员可执行的 @挂机号 控制指令。"""
         command = text.strip()
-        if command not in ("/开启监控", "/关闭监控"):
+        if command not in (
+            "/开启监控", "/关闭监控",
+            "/开启传功提醒", "/关闭传功提醒",
+        ):
             return False
         admin = self.cfg.get("admin_qq")
         if not admin or str(user_id) != str(admin):
-            logger.warning("忽略非管理员的坊市监控指令（user=%s）", user_id)
+            logger.warning("忽略非管理员的控制指令（user=%s）", user_id)
             return True
-        enabled = command == "/开启监控"
-        self._spawn(self._run_market_command(enabled, user_id))
+        if command in ("/开启监控", "/关闭监控"):
+            self._spawn(self._run_market_command(
+                command == "/开启监控", user_id))
+        else:
+            result = self.set_beichuangong_enabled(
+                command == "/开启传功提醒")
+            self._spawn(self._send_group_notice(
+                f"[CQ:at,qq={user_id}] 传功提醒{result}",
+                "传功提醒状态通知"))
         return True
 
     async def _run_market_command(self, enabled: bool, user_id):
