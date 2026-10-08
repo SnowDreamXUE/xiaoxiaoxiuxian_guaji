@@ -37,7 +37,7 @@ class DailyMixin:
                 logger.warning("晚间查漏：四项日常有遗漏，补做中…")
                 await self._run_daily_flow()
                 return
-            if not st.realm_done:
+            if not st.realm_done and self._realm_type() == "秘境":
                 logger.warning("晚间查漏：秘境未探索，补做中…")
                 await self._explore_secret_realm(st)
 
@@ -115,7 +115,11 @@ class DailyMixin:
         r = await self.cmd("日常")
         st2 = parse_daily(r)
         logger.info("复核：%s", daily_summary(st2))
-        need_realm = not st2.realm_done and self._realm_refresh_passed()
+        need_realm = (
+            self._realm_type() == "秘境"
+            and not st2.realm_done
+            and self._realm_refresh_passed()
+        )
         if need_realm:
             await self._explore_secret_realm(st2, original_state)
         elif st2.state == "空闲中":

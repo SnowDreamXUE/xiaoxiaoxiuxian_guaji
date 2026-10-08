@@ -7,6 +7,7 @@
   "admin_qq": null,
   "captcha_notify_mode": "group",
   "default_state": "闭关",
+  "realm_type": "秘境",
   "master_qq": null,
   "daily_hour": 8,
   "market_monitor": true,

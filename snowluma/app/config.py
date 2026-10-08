@@ -46,6 +46,19 @@ def load_config() -> dict:
         print("config.json 的 default_state 只能是 闭关 或 宗门闭关")
         sys.exit(1)
     cfg["default_state"] = default_state
+    # 探索类型：秘境 / 秘域；显式 null 表示不自动探索；旧配置缺省时保持秘境
+    if "realm_type" in cfg:
+        raw_realm = cfg.get("realm_type")
+        if raw_realm is None:
+            cfg["realm_type"] = None
+        else:
+            realm_type = str(raw_realm).strip()
+            if realm_type not in ("秘境", "秘域"):
+                print("config.json 的 realm_type 只能是 秘境、秘域 或 null（不自动探索）")
+                sys.exit(1)
+            cfg["realm_type"] = realm_type
+    else:
+        cfg["realm_type"] = "秘境"
     master_qq = str(cfg.get("master_qq") or "").strip()
     if master_qq and not master_qq.isdigit():
         print("config.json 的 master_qq 只能是 QQ 号数字")
