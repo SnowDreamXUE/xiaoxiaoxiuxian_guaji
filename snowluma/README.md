@@ -56,8 +56,13 @@ SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机
 ```text
 snowluma/
 ├── run.py                # 运行入口：python run.py
-├── config.json           # 本地运行配置，不提交到 Git
-├── config.example.json   # 配置示例
+├── config/               # 配置文件统一存放
+│   ├── config.json           # 本地运行配置，不提交到 Git
+│   ├── ex_config.json        # 配置示例
+│   ├── dual_partners.json    # 双修道号名单，不提交到 Git
+│   ├── ex_dual_partners.json
+│   ├── custom_commands.json  # 通用指令配置，不提交到 Git
+│   └── ex_custom_commands.json
 ├── requirements.txt      # Python 依赖
 ├── app/
 │   ├── config.py         # 配置读取、校验和项目路径
@@ -121,10 +126,10 @@ Test-NetConnection <虚拟机IP> -Port 3001
 cd snowluma
 py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-Copy-Item config.example.json config.json
+Copy-Item config\ex_config.json config\config.json
 ```
 
-编辑 `snowluma/config.json`，至少填写：
+编辑 `snowluma/config/config.json`，至少填写：
 
 - `ws_url`：SnowLuma 正向 WebSocket 地址
 - `group_id`：修仙群群号
@@ -180,11 +185,11 @@ Copy-Item config.example.json config.json
 | `log_file` | 否 | 日志文件路径，默认 `log/snowluma.log` |
 | `log_backup_days` | 否 | 日志保留天数，默认 `30` |
 
-`config.json` 含有群号、QQ 号和 token，已被 `.gitignore` 忽略。请只提交 `config.example.json`，不要提交真实配置。
+配置文件统一存放在 `snowluma/config/` 文件夹。`config.json` 含有群号、QQ 号和 token，已被 `.gitignore` 忽略。请只提交 `ex_config.json` 模板，不要提交真实配置。
 
 ### 双修名单
 
-开启 `dual_cultivation` 后，每日 10:00 按 `snowluma/dual_partners.json` 名单依次发送「双修 道号」：
+开启 `dual_cultivation` 后，每日 10:00 按 `snowluma/config/dual_partners.json` 名单依次发送「双修 道号」：
 
 ```json
 [
@@ -196,11 +201,11 @@ Copy-Item config.example.json config.json
 - `id` 为双修道号，`count` 为计划次数，按数组顺序依次执行
 - 收到「道友今天双修次数已经到达上限！」：忽略名单剩余次数，直接停止
 - 收到「对方今天双修次数已经到达上限！」：切换下一位；名单遍历完停止
-- 名单文件已被 `.gitignore` 忽略，可复制 `dual_partners.example.json` 后填写
+- 名单文件已被 `.gitignore` 忽略，可复制 `config/ex_dual_partners.json` 后填写
 
 ### 通用指令
 
-`snowluma/custom_commands.json` 配置自定义指令，到点后按配置顺序发送：
+`snowluma/config/custom_commands.json` 配置自定义指令，到点后按配置顺序发送：
 
 ```json
 [
@@ -218,7 +223,7 @@ Copy-Item config.example.json config.json
 - 配置热加载：空闲时每小时自动重载（有待执行指令时仍精确等到点），无需重启脚本；文件缺失或为空时功能停用
 - 指令回复超时不中断：单次等待超时记录日志后继续下一次发送
 
-配置文件已被 `.gitignore` 忽略，可复制 `custom_commands.example.json` 后填写。
+配置文件已被 `.gitignore` 忽略，可复制 `config/ex_custom_commands.json` 后填写。
 
 ## SnowLuma 与 NapCat 的差异
 
@@ -229,7 +234,7 @@ Copy-Item config.example.json config.json
 | 主要差异 | 需要处理虚拟机 IP、端口和 Markdown 消息段 | 通常连接本机或云服务器地址 |
 | 业务代码 | `app/bot/`（Mixin 子包）、`app/parsers.py` | `app/bot/`（Mixin 子包）、`app/parsers.py` |
 | 运行环境 | `snowluma/.venv` | `napcat/.venv` |
-| 配置文件 | `snowluma/config.json` | `napcat/config.json` |
+| 配置文件 | `snowluma/config/config.json` | `napcat/config.json` |
 
 SnowLuma 的传输层会把 `text`、CQ 码和 SnowLuma 的 `markdown` 消息统一转换成业务层文本，因此日常任务解析不依赖具体消息段格式。
 
@@ -239,7 +244,7 @@ SnowLuma 的传输层会把 `text`、CQ 码和 SnowLuma 的 `markdown` 消息统
 
 | 现象 | 排查方式 |
 |---|---|
-| 找不到配置文件 | 复制 `config.example.json` 为 `config.json` 并填写必填项 |
+| 找不到配置文件 | 复制 `config/ex_config.json` 为 `config/config.json` 并填写必填项 |
 | WebSocket 连接失败 | 检查虚拟机 IP、端口映射、防火墙和 `Test-NetConnection` 结果 |
 | token 鉴权失败 | 检查 `access_token` 是否与 SnowLuma 服务端一致；无 token 时留空 |
 | 收不到小小回复 | 检查 `group_id`、`self_qq`、`bot_qq`，并临时开启 `debug` 查看消息过滤日志 |

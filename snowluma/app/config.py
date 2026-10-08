@@ -9,9 +9,11 @@ import sys
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(PACKAGE_DIR)
-CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.json")
-DUAL_PARTNERS_PATH = os.path.join(PROJECT_ROOT, "dual_partners.json")
-CUSTOM_COMMANDS_PATH = os.path.join(PROJECT_ROOT, "custom_commands.json")
+# 所有配置文件统一存放在 config/ 文件夹
+CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+DUAL_PARTNERS_PATH = os.path.join(CONFIG_DIR, "dual_partners.json")
+CUSTOM_COMMANDS_PATH = os.path.join(CONFIG_DIR, "custom_commands.json")
 
 # 通用指令执行时间格式：HH:MM（24 小时制）
 CUSTOM_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -21,7 +23,7 @@ logger = logging.getLogger("snowluma")
 
 def load_config() -> dict:
     if not os.path.exists(CONFIG_PATH):
-        print(f"未找到配置文件 {CONFIG_PATH}，请先复制 config.example.json 为 config.json 并填写")
+        print(f"未找到配置文件 {CONFIG_PATH}，请先复制 config/ex_config.json 为 config/config.json 并填写")
         sys.exit(1)
     with open(CONFIG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)

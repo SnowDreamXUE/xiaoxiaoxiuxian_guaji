@@ -37,7 +37,7 @@ xiuxian/
 ├── snowluma/                 # SnowLuma 版本
 │   ├── README.md             # SnowLuma/VMware 部署、配置和故障排查
 │   ├── run.py
-│   ├── config.example.json
+│   ├── config/               # 配置文件统一存放（ex_*.json 为模板）
 │   ├── requirements.txt
 │   └── app/
 ```
@@ -67,8 +67,8 @@ Copy-Item config.example.json config.json
 cd snowluma
 py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-Copy-Item config.example.json config.json
-# 编辑 config.json，填写虚拟机 WebSocket 地址和账号信息
+Copy-Item config\ex_config.json config\config.json
+# 编辑 config\config.json，填写虚拟机 WebSocket 地址和账号信息
 .venv\Scripts\python run.py
 ```
 
@@ -76,7 +76,7 @@ Copy-Item config.example.json config.json
 
 ## 配置和安全
 
-每个版本目录都提供 `config.example.json`。复制后生成同目录的 `config.json`，再填写群号、挂机号、游戏机器人 QQ、管理员 QQ 和 WebSocket 地址。
+SnowLuma 版的配置统一存放在 `snowluma/config/` 文件夹，模板为 `ex_config.json`，复制后生成同目录的 `config.json`，再填写群号、挂机号、游戏机器人 QQ、管理员 QQ 和 WebSocket 地址；NapCat 版仍为目录下的 `config.example.json`。
 
 - `config.json` 可能包含群号、QQ 号和访问令牌，不要提交到 Git。
 - 项目 `.gitignore` 已忽略两个版本的 `config.json`、`.venv/`、日志和运行时缓存。
