@@ -37,9 +37,9 @@ class DailyMixin:
                 logger.warning("晚间查漏：四项日常有遗漏，补做中…")
                 await self._run_daily_flow()
                 return
-            if not st.realm_done and self._realm_type() == "秘境":
-                logger.warning("晚间查漏：秘境未探索，补做中…")
-                await self._explore_secret_realm(st)
+            if not st.realm_done and self._realm_type() in ("秘境", "秘域"):
+                logger.warning("晚间查漏：探索未完成，补做中…")
+                await self._explore_by_type(st)
 
     async def daily(self) -> DailyStatus:
         """查询一次日常状态。"""
@@ -116,12 +116,12 @@ class DailyMixin:
         st2 = parse_daily(r)
         logger.info("复核：%s", daily_summary(st2))
         need_realm = (
-            self._realm_type() == "秘境"
+            self._realm_type() in ("秘境", "秘域")
             and not st2.realm_done
             and self._realm_refresh_passed()
         )
         if need_realm:
-            await self._explore_secret_realm(st2, original_state)
+            await self._explore_by_type(st2, original_state)
         elif st2.state == "空闲中":
             if original_state == "宗门闭关中":
                 await self.cmd("宗门闭关")

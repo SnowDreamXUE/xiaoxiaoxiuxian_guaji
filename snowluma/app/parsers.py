@@ -88,7 +88,7 @@ def parse_daily(text: str) -> DailyStatus:
         re.search(rf"✅\s*{realm_label}[：:]\s*今日已探", text)
     )
     st.bounty_in_progress = st.state.startswith("悬赏令")
-    st.realm_in_progress = st.state.startswith("探索秘境")
+    st.realm_in_progress = st.state.startswith(("探索秘境", "探索秘域"))
     st.daily_complete = (
         st.signed
         and st.pill_done
@@ -163,6 +163,21 @@ def parse_realm_entry(text: str):
     m = re.search(r"⏳[^\n：:]*[：:]\s*(\d+(?:\.\d+)?)\s*分钟", text)
     minutes = float(m.group(1)) if m else None
     return realm_name is not None, realm_name, minutes
+
+
+def parse_secret_domain_entry(text: str):
+    """解析「秘域出发」进入回复 → (是否进入, 域名, 探索分钟数)
+
+    进入行「道友已入【东玄域】」判定进入成功；
+    时长行「约 66 分钟后可发『秘域结算』」尽力解析，未识别时返回 None。
+    """
+    m = re.search(r"道友已入【(.*?)】", text)
+    if not m:
+        return False, None, None
+    domain_name = m.group(1)
+    m = re.search(r"约\s*(\d+(?:\.\d+)?)\s*分钟", text)
+    minutes = float(m.group(1)) if m else None
+    return True, domain_name, minutes
 
 
 def parse_cooldown_seconds(text: str):

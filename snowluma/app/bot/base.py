@@ -27,6 +27,8 @@ class BaseMixin:
         # 串行化所有主动操作（每日流程 / 灵田收取 / 定时游历），
         # 避免并发发送指令导致回复串扰；长时任务的纯等待阶段会临时释放它。
         self.op_lock = asyncio.Lock()
+        # 秘域选区等按钮点击流程：等待回复的原始事件（含 inline_keyboard）
+        self._raw_reply_future: asyncio.Future = None
         self._last_command_sent_at: dict[str, float] = {}
         self._bg_tasks = set()
         # 验证码状态：验证码期间暂停新指令，原指令等待人工验证后继续
@@ -110,6 +112,45 @@ class BaseMixin:
             try:
                 return await self.wait_reply(timeout=timeout)
             except asyncio.TimeoutError:
+                logger.warning("发送「%s」后 %.0f 秒未收到回复（第 %d 次）",
+                               text, timeout, attempt)
+        raise TimeoutError(f"指令「{text}」两次均未收到回复，请人工检查")
+
+    def _push_raw_reply(self, raw: dict):
+        """将原始消息事件交给等待中的 wait_raw_reply 调用方（如有）。"""
+        future = self._raw_reply_future
+        if future is not None and not future.done():
+            future.set_result(raw)
+
+    async def wait_raw_reply(self, timeout: float = None) -> dict:
+        """等待小小下一条回复的原始事件（含 inline_keyboard 按钮数据）。
+
+        被捕获的消息不再进入文本回复队列；验证码等被动消息不受影响。
+        同一时间只支持一个等待者（操作锁保证流程串行）。
+        """
+        timeout = float(timeout or self.cfg.get("reply_timeout", 60))
+        self._raw_reply_future = asyncio.get_event_loop().create_future()
+        try:
+            return await asyncio.wait_for(self._raw_reply_future, timeout)
+        finally:
+            self._raw_reply_future = None
+
+    async def cmd_raw(self, text: str, timeout: float = None) -> dict:
+        """发送指令并等待回复的原始事件（供按钮点击流程使用）。"""
+        timeout = float(timeout or self.cfg.get("reply_timeout", 60))
+        for attempt in (1, 2):
+            # 验证码待处理期间等待人工/AI 完成，避免继续发送触发更多验证
+            if not self._captcha_cleared.is_set():
+                await asyncio.wait_for(
+                    self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
+            await self.client.send_group(text)
+            try:
+                return await self.wait_raw_reply(timeout)
+            except asyncio.TimeoutError:
+                if not self._captcha_cleared.is_set():
+                    # 等待期间触发验证码：等通过后重发一次
+                    await asyncio.wait_for(
+                        self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
                 logger.warning("发送「%s」后 %.0f 秒未收到回复（第 %d 次）",
                                text, timeout, attempt)
         raise TimeoutError(f"指令「{text}」两次均未收到回复，请人工检查")

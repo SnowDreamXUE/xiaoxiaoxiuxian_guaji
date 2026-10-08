@@ -3,16 +3,25 @@
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from ..parsers import (
     DailyStatus,
     daily_summary,
     parse_daily,
     parse_realm_entry,
+    parse_secret_domain_entry,
 )
+from .messaging import CAPTCHA_BLOCK_SECONDS
 
 # 重启后恢复进行中的秘境时，结束通知可能在脚本离线期间丢失；超时后尝试直接结算
 REALM_RESUME_TIMEOUT = 4 * 60 * 60
+# 秘域选区：按钮点击间隔、路线确认等待、验证码后重开重试次数
+DOMAIN_CLICK_INTERVAL = 3.0
+DOMAIN_CONFIRM_TIMEOUT = 60.0
+DOMAIN_STAGE_ATTEMPTS = 3
+# 秘域出发回复未解析到时长时的默认等待（分钟）
+DOMAIN_DEFAULT_MINUTES = 120.0
 
 logger = logging.getLogger("snowluma")
 
@@ -27,19 +36,27 @@ class RealmMixin:
         now = datetime.now()
         return now.hour * 60 + now.minute >= 12 * 60 + 31
 
+    async def _explore_by_type(
+            self, status: DailyStatus = None, original_state: str = None):
+        """按 realm_type 分发探索流程。"""
+        if self._realm_type() == "秘域":
+            await self._explore_secret_domain(status, original_state)
+        else:
+            await self._explore_secret_realm(status, original_state)
+
     async def _maybe_explore_secret_realm(
             self, st: DailyStatus, original_state: str):
         """根据已有日常结果，在刷新后补做当天尚未探索的秘境/秘域。"""
         if st.realm_done or not self._realm_refresh_passed():
             return
         realm_type = self._realm_type()
-        if realm_type != "秘境":
+        if realm_type not in ("秘境", "秘域"):
             logger.info(
                 "今日探索未完成，realm_type=%s，跳过自动补做",
                 realm_type or "未配置")
             return
-        logger.warning("今日秘境未探索，立即补做")
-        await self._explore_secret_realm(st, original_state)
+        logger.warning("今日%s未探索，立即补做", realm_type)
+        await self._explore_by_type(st, original_state)
 
     async def explore_secret_realm(self):
         """秘境/秘域探索入口（12:31 定时）：按 realm_type 分发，null 时跳过。"""
@@ -53,22 +70,12 @@ class RealmMixin:
             if st.bounty_in_progress:
                 # 悬赏进行中：先恢复结算，再按最新状态判断探索
                 st = parse_daily(await self._resume_active_bounty())
-            if realm_type == "秘境":
-                if st.realm_in_progress:
-                    await self._resume_active_secret_realm()
-                elif st.realm_done:
-                    logger.info("今日秘境已探索，跳过重复探索")
-                else:
-                    await self._explore_secret_realm(st)
-                return
-            # 秘域：流程待实现，仅查询状态占位（次数与秘境共享）
-            logger.info("========== 秘域探索（流程待实现） ==========")
             if st.realm_in_progress:
-                logger.warning("检测到探索进行中（可能为手动秘域），等待手动结算")
+                await self._resume_active_secret_realm()
             elif st.realm_done:
-                logger.info("今日秘境/秘域已探索，跳过")
+                logger.info("今日秘境/秘域已探索，跳过重复探索")
             else:
-                logger.info("今日尚未探索；秘域流程待实现，等待手动操作日志样本")
+                await self._explore_by_type(st)
 
     async def _explore_secret_realm(
             self, status: DailyStatus = None, original_state: str = None):
@@ -109,24 +116,214 @@ class RealmMixin:
         logger.info("秘境结算：%s", r[:100])
         await self._restore_seclusion(original_state)
 
+    # ---------- 秘域探索：按钮点击选区 ----------
+
+    @staticmethod
+    def _flat_buttons(raw: dict):
+        """提取消息 inline_keyboard 的全部按钮（展平，保留 id/label/data）。"""
+        for segment in raw.get("message") or []:
+            if not isinstance(segment, dict):
+                continue
+            if segment.get("type") != "inline_keyboard":
+                continue
+            rows = (segment.get("data") or {}).get("rows") or []
+            return [
+                button
+                for row in rows
+                if isinstance(row, dict)
+                for button in (row.get("buttons") or [])
+                if isinstance(button, dict)
+            ]
+        return []
+
+    @staticmethod
+    def _pick_zone_buttons(buttons):
+        """现世地区按钮（低·/中·/高· 前缀），默认取最后 3 个。"""
+        zones = [
+            b for b in buttons
+            if re.match(r"^[低中高]·\S", str(b.get("label") or ""))
+        ]
+        return zones[-3:]
+
+    @staticmethod
+    def _pick_pill_buttons(buttons):
+        """候选丹药按钮（以「丹」结尾，排除出发/清除等功能按钮），默认取最后 3 个。"""
+        pills = [
+            b for b in buttons
+            if str(b.get("label") or "").endswith("丹")
+        ]
+        return pills[-3:]
+
+    async def _click_inline_button(self, raw: dict, button: dict):
+        """点击小小消息 inline_keyboard 上的按钮（复用验证码的点击通道）。"""
+        keyboard = {}
+        for segment in raw.get("message") or []:
+            if (isinstance(segment, dict)
+                    and segment.get("type") == "inline_keyboard"):
+                keyboard = segment.get("data") or {}
+                break
+        params = {
+            "group_id": raw.get("group_id"),
+            "bot_appid": keyboard.get("bot_appid"),
+            "msg_seq": raw.get("message_seq"),
+            "button_id": str(button.get("id")),
+            "callback_data": str(button.get("data") or ""),
+        }
+        action = str(
+            self.cfg.get("captcha_click_action")
+            or "click_inline_keyboard_button"
+        ).strip()
+        await self.client.call_api(
+            action, params, timeout=float(self.cfg.get("api_timeout", 15)))
+
+    async def _wait_captcha_cleared_for_domain(self):
+        """选区期间触发验证码：等待验证通过（AI 或人工），最长 10 分钟。"""
+        logger.warning("秘域选区期间触发验证码，等待验证通过后重开选择面板")
+        await asyncio.wait_for(
+            self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
+
+    async def _click_stage_buttons(self, raw: dict, buttons) -> bool:
+        """依次点击阶段按钮；任一环节触发验证码则等待通过并返回 False。"""
+        for button in buttons:
+            if not self._captcha_cleared.is_set():
+                await self._wait_captcha_cleared_for_domain()
+                return False
+            await self._click_inline_button(raw, button)
+            await asyncio.sleep(DOMAIN_CLICK_INTERVAL)
+            if not self._captcha_cleared.is_set():
+                await self._wait_captcha_cleared_for_domain()
+                return False
+        return True
+
+    async def _domain_wait_confirm(self):
+        """等待地区选区完成后的路线确认（含备药按钮），最多 3 条消息。"""
+        try:
+            for _ in range(3):
+                raw = await self.wait_raw_reply(DOMAIN_CONFIRM_TIMEOUT)
+                if self._pick_pill_buttons(self._flat_buttons(raw)):
+                    return raw
+                logger.info("选区后收到非路线确认消息，继续等待")
+        except asyncio.TimeoutError:
+            pass
+        return None
+
+    async def _domain_zone_stage(self, raw: dict):
+        """地区选区：点击最后 3 处地区并等待路线确认，返回确认消息原始事件。
+
+        验证码触发或确认超时后发送「秘域重选地区」重新开始本阶段。
+        """
+        for attempt in range(1, DOMAIN_STAGE_ATTEMPTS + 1):
+            zones = self._pick_zone_buttons(self._flat_buttons(raw))
+            if not zones:
+                logger.error("秘域地区面板未解析到地区按钮，放弃选区")
+                return None
+            logger.info(
+                "秘域选区（第 %d 次尝试，最后三处）：%s",
+                attempt, "、".join(str(b.get("label")) for b in zones))
+            if await self._click_stage_buttons(raw, zones):
+                confirm = await self._domain_wait_confirm()
+                if confirm is not None:
+                    return confirm
+                logger.warning("地区选区后未收到路线确认（第 %d 次尝试）", attempt)
+            # 验证码已通过或确认超时：重开地区面板重新选区
+            raw = await self.cmd_raw("秘域重选地区")
+        return None
+
+    async def _domain_pill_stage(self, raw: dict) -> bool:
+        """备药选区：点击最后 3 颗丹药。
+
+        验证码触发后发送「秘域重选丹药」重新开始本阶段。
+        """
+        for attempt in range(1, DOMAIN_STAGE_ATTEMPTS + 1):
+            pills = self._pick_pill_buttons(self._flat_buttons(raw))
+            if not pills:
+                logger.error("秘域备药面板未解析到丹药按钮，放弃备药")
+                return False
+            logger.info(
+                "秘域备药（第 %d 次尝试，最后三颗）：%s",
+                attempt, "、".join(str(b.get("label")) for b in pills))
+            if await self._click_stage_buttons(raw, pills):
+                return True
+            # 验证码已通过：重开备药面板重新选药
+            raw = await self.cmd_raw("秘域重选丹药")
+        return False
+
+    async def _explore_secret_domain(
+            self, status: DailyStatus = None, original_state: str = None):
+        """秘域探索：选区/备药用按钮点击，出发与结算用文本指令。"""
+        logger.info("========== 秘域探索开始 ==========")
+        # 前置：探索需处于非闭关状态，记录原状态用于事后恢复
+        if status is None:
+            status = parse_daily(await self.cmd("日常"))
+        if original_state is None:
+            original_state = status.state
+        if status.state == "闭关中":
+            await self.cmd("出关")
+        elif status.state == "宗门闭关中":
+            await self.cmd("宗门出关")
+        self._drain_queue(self.realm_done_q)
+        try:
+            # 1. 打开秘域地图（现世地区按钮）
+            raw = await self.cmd_raw("探索秘域")
+            # 2. 地区选区 → 等待路线确认（备药按钮）
+            raw = await self._domain_zone_stage(raw)
+            if raw is None:
+                raise TimeoutError("秘域地区选区未完成")
+            # 3. 备药选区
+            if not await self._domain_pill_stage(raw):
+                raise TimeoutError("秘域备药选区未完成")
+            # 4. 文本出发（与手动流程一致）
+            r = await self.cmd("秘域出发")
+        except (TimeoutError, asyncio.TimeoutError) as error:
+            logger.error("秘域探索中止：%s", error)
+            await self._restore_seclusion(original_state)
+            return
+        # 5. 解析进入与探索时长
+        entered, domain_name, minutes = parse_secret_domain_entry(r)
+        if not entered:
+            logger.warning("未能进入秘域（可能今日已探索）：%s", r[:100])
+            await self._restore_seclusion(original_state)
+            return
+        if minutes is None:
+            minutes = DOMAIN_DEFAULT_MINUTES
+        logger.info("已踏入秘域【%s】，探索时长 %.1f 分钟，等待结束提醒",
+                    domain_name, minutes)
+        # 6. 等待结束提醒（等待期间释放操作锁，供灵田/坊市等任务执行）
+        try:
+            await self.wait_task_completion(
+                self.realm_done_q, timeout=minutes * 60 + 300)
+        except asyncio.TimeoutError:
+            logger.warning("超时未收到秘域结束提醒，尝试直接结算")
+        # 7. 结算并记录所获
+        r = await self.cmd("秘域结算")
+        m = re.search(r"获灵石\s*(\d+)\s*枚、修为\s*(\d+)\s*点", r)
+        if m:
+            logger.info("秘域结算完成 ✔ 获灵石 %s 枚、修为 %s 点",
+                        m.group(1), m.group(2))
+        else:
+            logger.info("秘域结算：%s", r[:100])
+        await self._restore_seclusion(original_state)
+
     async def _resume_active_secret_realm(self):
-        """重启恢复进行中的秘境：等待结束通知后结算，返回结算后的日常回复。"""
+        """重启恢复进行中的秘境/秘域：等待结束通知后结算，返回结算后的日常回复。"""
         realm_type = self._realm_type()
-        if realm_type != "秘境":
+        if realm_type not in ("秘境", "秘域"):
             logger.warning(
                 "检测到探索进行中但 realm_type=%s，跳过自动恢复，请手动结算",
                 realm_type or "未配置")
             return await self.cmd("日常")
-        logger.warning("检测到秘境探索进行中，恢复等待结束通知")
+        settle_command = "秘域结算" if realm_type == "秘域" else "秘境结算"
+        logger.warning("检测到%s探索进行中，恢复等待结束通知", realm_type)
         try:
             await self.wait_task_completion(
                 self.realm_done_q, timeout=REALM_RESUME_TIMEOUT)
         except asyncio.TimeoutError:
-            logger.warning("恢复秘境等待超时，尝试直接结算")
-        r = await self.cmd("秘境结算")
-        logger.info("重启恢复秘境结算：%s", r[:100])
+            logger.warning("恢复探索等待超时，尝试直接结算")
+        r = await self.cmd(settle_command)
+        logger.info("重启恢复%s结算：%s", realm_type, r[:100])
         r = await self.cmd("日常")
-        logger.info("秘境结算后复核：%s", daily_summary(parse_daily(r)))
+        logger.info("%s结算后复核：%s",
+                    realm_type, daily_summary(parse_daily(r)))
         return r
 
     async def _restore_seclusion(self, original_state: str):

@@ -80,9 +80,10 @@ class MessagingMixin:
             return
         # 长时任务完成是主动推送，不可交给正在等待普通指令回复的流程处理。
         # SnowLuma 的秘境提醒也会使用「可前往结算」，必须先按任务上下文分流。
-        if "秘境已结束" in text or (
-                "秘境" in text and "可前往结算" in text):
-            logger.info("收到秘境结束提醒，交给秘境结算通道")
+        if ("秘境已结束" in text or "秘域已结束" in text or (
+                ("秘境" in text or "秘域" in text)
+                and "可前往结算" in text)):
+            logger.info("收到秘境/秘域结束提醒，交给探索结算通道")
             self.realm_done_q.put_nowait(text)
             return
         if "悬赏令已结束" in text or (
@@ -128,6 +129,11 @@ class MessagingMixin:
                 MINING_COMMAND, "灵界离线储存结算指令"))
             return
         logger.debug("← 小小回复：%s", text[:120])
+        # 按钮点击流程等待原始事件（含 inline_keyboard）时优先交给它，
+        # 不再进入文本队列，避免污染其他指令的回复等待
+        if self._raw_reply_future is not None and not self._raw_reply_future.done():
+            self._raw_reply_future.set_result(raw)
+            return
         self.reply_q.put_nowait(text)
 
     async def _handle_admin_command(self, text: str, user_id) -> bool:
