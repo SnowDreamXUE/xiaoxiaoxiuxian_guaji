@@ -115,10 +115,12 @@ class DailyMixin:
         r = await self.cmd("日常")
         st2 = parse_daily(r)
         logger.info("复核：%s", daily_summary(st2))
+        # 启动/日常流程检测到秘境/秘域还有剩余次数时直接补做探索，
+        # 以清单显示的次数为准，不再限制在 12:31 刷新时间之后
         need_realm = (
             self._realm_type() in ("秘境", "秘域")
             and not st2.realm_done
-            and self._realm_refresh_passed()
+            and st2.realm_left > 0
         )
         if need_realm:
             await self._explore_by_type(st2, original_state)

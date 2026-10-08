@@ -4,7 +4,6 @@
 import asyncio
 import logging
 import re
-from datetime import datetime
 from ..parsers import (
     DailyStatus,
     daily_summary,
@@ -31,11 +30,6 @@ class RealmMixin:
         """配置的自动探索类型：秘境 / 秘域 / 空字符串（不自动探索）。"""
         return str(self.cfg.get("realm_type") or "").strip()
 
-    @staticmethod
-    def _realm_refresh_passed() -> bool:
-        now = datetime.now()
-        return now.hour * 60 + now.minute >= 12 * 60 + 31
-
     async def _explore_by_type(
             self, status: DailyStatus = None, original_state: str = None):
         """按 realm_type 分发探索流程。"""
@@ -46,8 +40,8 @@ class RealmMixin:
 
     async def _maybe_explore_secret_realm(
             self, st: DailyStatus, original_state: str):
-        """根据已有日常结果，在刷新后补做当天尚未探索的秘境/秘域。"""
-        if st.realm_done or not self._realm_refresh_passed():
+        """根据已有日常结果，检测到秘境/秘域还有剩余次数时立即补做探索。"""
+        if st.realm_done or st.realm_left <= 0:
             return
         realm_type = self._realm_type()
         if realm_type not in ("秘境", "秘域"):
@@ -55,7 +49,7 @@ class RealmMixin:
                 "今日探索未完成，realm_type=%s，跳过自动补做",
                 realm_type or "未配置")
             return
-        logger.warning("今日%s未探索，立即补做", realm_type)
+        logger.warning("今日%s剩 %d 次，立即补做", realm_type, st.realm_left)
         await self._explore_by_type(st, original_state)
 
     async def explore_secret_realm(self):

@@ -13,7 +13,9 @@ class DailyStatus:
     pill_done: bool = False
     sect_left: int = 0
     bounty_left: int = 0
-    realm_done: bool = False     # 探索秘境：今日已探
+    realm_done: bool = False     # 探索秘境/秘域：今日已探或次数用尽
+    realm_left: int = -1         # 探索秘境/秘域剩余次数（-1 未识别）
+    realm_total: int = 0         # 探索秘境/秘域每日总次数
     bounty_in_progress: bool = False  # 当前正在进行悬赏令
     realm_in_progress: bool = False   # 当前正在探索秘境
     daily_complete: bool = False
@@ -83,10 +85,29 @@ def parse_daily(text: str) -> DailyStatus:
     if m:
         st.bounty_left = int(m.group(1))
 
-    realm_label = _label_pattern("探索秘境/探索秘域")
+    # 秘境/秘域次数一起计算；未完成行显示「剩 N 次」（旧格式「剩 N/M 次」），
+    # 完成后显示「今日已探」。合并标签存在带空格变体（探索秘境 /探索秘域 ），
+    # 也兼容单独「探索秘境」「探索秘域」标签（含 Markdown 链接形式）
+    realm_combined = r"探索秘境\s*/\s*探索秘域"
+    realm_labels = "|".join([
+        rf"(?:{realm_combined}\s*|\[{realm_combined}\s*\]\([^)]*\))",
+        _label_pattern("探索秘境"),
+        _label_pattern("探索秘域"),
+    ])
     st.realm_done = bool(
-        re.search(rf"✅\s*{realm_label}[：:]\s*今日已探", text)
+        re.search(rf"✅\s*(?:{realm_labels})\s*[：:]\s*今日已探", text)
     )
+    m = re.search(
+        rf"(?:{realm_labels})\s*[：:]\s*剩\s*(\d+)(?:\s*/\s*(\d+))?\s*次",
+        text)
+    if m:
+        st.realm_left = int(m.group(1))
+        if m.group(2):
+            st.realm_total = int(m.group(2))
+    if st.realm_done:
+        st.realm_left = 0
+    elif st.realm_left == 0:
+        st.realm_done = True
     st.bounty_in_progress = st.state.startswith("悬赏令")
     st.realm_in_progress = st.state.startswith(("探索秘境", "探索秘域"))
     st.daily_complete = (
@@ -100,11 +121,20 @@ def parse_daily(text: str) -> DailyStatus:
 
 
 def daily_summary(st: DailyStatus) -> str:
+    if st.realm_done:
+        realm_part = "秘境=✅"
+    elif st.realm_left >= 0:
+        realm_part = (
+            f"秘境剩={st.realm_left}/{st.realm_total}"
+            if st.realm_total else f"秘境剩={st.realm_left}"
+        )
+    else:
+        realm_part = "秘境=❌"
     return (
         f"状态={st.state} 签到={'✅' if st.signed else '❌'} "
         f"丹药={'✅' if st.pill_done else '❌'} "
         f"宗门任务剩={st.sect_left}/4 悬赏剩={st.bounty_left}/3 "
-        f"秘境={'✅' if st.realm_done else '❌'}"
+        f"{realm_part}"
     )
 
 
