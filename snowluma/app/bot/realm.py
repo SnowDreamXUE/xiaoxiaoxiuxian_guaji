@@ -7,6 +7,7 @@ import re
 from ..parsers import (
     DailyStatus,
     daily_summary,
+    get_message_text,
     parse_daily,
     parse_realm_entry,
     parse_secret_domain_entry,
@@ -21,6 +22,20 @@ DOMAIN_CONFIRM_TIMEOUT = 60.0
 DOMAIN_STAGE_ATTEMPTS = 3
 # 秘域出发回复未解析到时长时的默认等待（分钟）
 DOMAIN_DEFAULT_MINUTES = 120.0
+
+# 各秘域隐藏路线（低危/中危/高危各一处），来自 doc/小小修仙秘域地图信息.md
+DOMAIN_HIDDEN_ROUTES = {
+    "西玄域": ("望霞口", "落霞坪", "断云崖"),
+    "东玄域": ("断碑林", "剑冢", "剑心台"),
+    "乱魔海": ("旧灯塔", "沉舟渊", "鲸落场"),
+    "妖域": ("兽径口", "妖王遗窟", "妖骨冢"),
+    "幻雾林": ("迷踪径", "幻心塘", "失名林"),
+    "狐鸣山": ("听鸣亭", "九尾祠", "噬心殿"),
+    "云梦泽": ("拾梦汀", "龙眠洲", "万梦渊"),
+    "乱星原": ("拾星滩", "坠星坑", "坠仙台"),
+    "黑水湖": ("静水湾", "玄冥井", "万沉渊"),
+    "幽都": ("忘川渡口", "黄泉路", "幽都城心"),
+}
 
 logger = logging.getLogger("snowluma")
 
@@ -131,13 +146,46 @@ class RealmMixin:
         return []
 
     @staticmethod
-    def _pick_zone_buttons(buttons):
-        """现世地区按钮（低·/中·/高· 前缀），默认取最后 3 个。"""
+    def _parse_domain_name(raw: dict) -> str:
+        """从面板消息提取域名：「【秘域探险 · 妖域】」→ 妖域。"""
+        m = re.search(r"【秘域探险\s*·\s*(.*?)】", get_message_text(raw))
+        return m.group(1).strip() if m else ""
+
+    def _match_hidden_route(self, raw: dict, zones):
+        """面板现世地区完整包含当前域隐藏路线的 3 处地点时返回对应按钮。
+
+        按钮按「难度前缀 + 地点名前缀」匹配（如「高·断云崖」匹配隐藏
+        路线的「断云」，兼容地图文档中的简写）；三处未全部现世返回 None。
+        """
+        route = DOMAIN_HIDDEN_ROUTES.get(self._parse_domain_name(raw))
+        if not route:
+            return None
+        picked = []
+        for grade, name in zip("低中高", route):
+            for zone in zones:
+                label = str(zone.get("label") or "")
+                place = label.split("·", 1)[-1]
+                if label.startswith(grade) and place.startswith(name):
+                    picked.append(zone)
+                    break
+            else:
+                return None
+        return picked
+
+    def _pick_zone_buttons(self, raw: dict, buttons):
+        """现世地区按钮（低·/中·/高· 前缀，禁区不参与）。
+
+        面板完整现世隐藏路线（低/中/高各一处）时优先选择隐藏路线，
+        否则默认取最后 3 个。
+        """
         zones = [
             b for b in buttons
             if re.match(r"^[低中高]·\S", str(b.get("label") or ""))
         ]
-        return zones[-3:]
+        hidden = self._match_hidden_route(raw, zones)
+        if hidden:
+            return hidden, True
+        return zones[-3:], False
 
     @staticmethod
     def _pick_pill_buttons(buttons):
@@ -218,13 +266,15 @@ class RealmMixin:
         验证码触发或确认超时后发送「秘域重选地区」重新开始本阶段。
         """
         for attempt in range(1, DOMAIN_STAGE_ATTEMPTS + 1):
-            zones = self._pick_zone_buttons(self._flat_buttons(raw))
+            zones, is_hidden = self._pick_zone_buttons(
+                raw, self._flat_buttons(raw))
             if not zones:
                 logger.error("秘域地区面板未解析到地区按钮，放弃选区")
                 return None
+            route_name = "隐藏路线" if is_hidden else "最后三处"
             logger.info(
-                "秘域选区（第 %d 次尝试，最后三处）：%s",
-                attempt, "、".join(str(b.get("label")) for b in zones))
+                "秘域选区（第 %d 次尝试，%s）：%s",
+                attempt, route_name, "、".join(str(b.get("label")) for b in zones))
             # 点击前预挂等待：最后一次点击后路线确认可能立即到达，
             # 若等 wait_raw_reply 挂起才等待会错过（进入文本队列丢失按钮）
             future = self._arm_raw_reply()
