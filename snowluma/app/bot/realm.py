@@ -189,16 +189,27 @@ class RealmMixin:
                 return False
         return True
 
-    async def _domain_wait_confirm(self):
-        """等待地区选区完成后的路线确认（含备药按钮），最多 3 条消息。"""
+    async def _domain_wait_confirm(self, future: asyncio.Future):
+        """等待地区选区完成后的路线确认（含备药按钮），最多 3 条消息。
+
+        future 为点击前预挂的等待：确认可能在最后一次点击后的间隔
+        等待期间就已到达并被捕获，也可能需要继续等待后续消息。
+        """
         try:
             for _ in range(3):
-                raw = await self.wait_raw_reply(DOMAIN_CONFIRM_TIMEOUT)
+                if future is None:
+                    future = self._arm_raw_reply()
+                raw = await asyncio.wait_for(future, DOMAIN_CONFIRM_TIMEOUT)
+                self._disarm_raw_reply(future)
+                future = None
                 if self._pick_pill_buttons(self._flat_buttons(raw)):
                     return raw
                 logger.info("选区后收到非路线确认消息，继续等待")
         except asyncio.TimeoutError:
             pass
+        finally:
+            if future is not None:
+                self._disarm_raw_reply(future)
         return None
 
     async def _domain_zone_stage(self, raw: dict):
@@ -214,11 +225,18 @@ class RealmMixin:
             logger.info(
                 "秘域选区（第 %d 次尝试，最后三处）：%s",
                 attempt, "、".join(str(b.get("label")) for b in zones))
+            # 点击前预挂等待：最后一次点击后路线确认可能立即到达，
+            # 若等 wait_raw_reply 挂起才等待会错过（进入文本队列丢失按钮）
+            future = self._arm_raw_reply()
             if await self._click_stage_buttons(raw, zones):
-                confirm = await self._domain_wait_confirm()
+                confirm = await self._domain_wait_confirm(future)
+                future = None
                 if confirm is not None:
                     return confirm
                 logger.warning("地区选区后未收到路线确认（第 %d 次尝试）", attempt)
+            else:
+                # 验证码中断：遗弃预挂的等待
+                self._disarm_raw_reply(future)
             # 验证码已通过或确认超时：重开地区面板重新选区
             raw = await self.cmd_raw("秘域重选地区")
         return None

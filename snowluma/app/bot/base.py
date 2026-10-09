@@ -122,6 +122,21 @@ class BaseMixin:
         if future is not None and not future.done():
             future.set_result(raw)
 
+    def _arm_raw_reply(self) -> asyncio.Future:
+        """预挂原始消息等待（按钮点击流程专用）。
+
+        在点击按钮前挂起等待，点击后游戏回复即使抢先到达（早于
+        wait_raw_reply 调用）也能被捕获，避免落入文本队列丢失按钮数据。
+        """
+        future = asyncio.get_event_loop().create_future()
+        self._raw_reply_future = future
+        return future
+
+    def _disarm_raw_reply(self, future: asyncio.Future):
+        """遗弃预挂的等待：中断场景下解除挂起，让后续流程走全新等待。"""
+        if self._raw_reply_future is future:
+            self._raw_reply_future = None
+
     async def wait_raw_reply(self, timeout: float = None) -> dict:
         """等待小小下一条回复的原始事件（含 inline_keyboard 按钮数据）。
 
