@@ -79,11 +79,12 @@ async def main():
             (int(cfg.get("daily_hour", 8)), 0, bot.run_daily, "每日流程"),
             (12, 31, bot.explore_secret_realm, "秘境探索"),
             (22, 0, bot.nightly_check, "晚间查漏"),
+            # 双修调度始终注册：默认状态取自配置，运行时由管理员指令开关
+            (10, 0, bot.run_dual_cultivation, "双修"),
         ]
-        if cfg.get("dual_cultivation", False):
-            schedule_items.append((10, 0, bot.run_dual_cultivation, "双修"))
-        else:
-            logger.info("双修功能未开启（config.json dual_cultivation=false）")
+        if not cfg.get("dual_cultivation", False):
+            logger.info("双修默认关闭（config.json dual_cultivation=false），"
+                        "可通过管理员指令开启")
 
         while True:
             now = datetime.now()

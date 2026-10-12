@@ -44,6 +44,8 @@ class BaseMixin:
         self._market_control_lock = asyncio.Lock()
         # 被传功提醒：master_qq 已配置时默认开启，可由管理员指令运行时开关
         self._beichuangong_enabled = bool(cfg.get("master_qq"))
+        # 双修：默认取配置 dual_cultivation，可由管理员指令运行时开关
+        self._dual_cultivation_enabled = bool(cfg.get("dual_cultivation"))
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""

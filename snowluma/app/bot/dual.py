@@ -15,8 +15,8 @@ class DualMixin:
         - 「对方今天双修次数已经到达上限」：切换名单下一位，名单遍历完停止；
         - 其余回复视为一次正常双修，记录日志后继续。
         """
-        if not self.cfg.get("dual_cultivation", False):
-            logger.debug("双修功能未开启（dual_cultivation=false），跳过")
+        if not self._dual_cultivation_enabled:
+            logger.debug("双修功能未开启（运行时开关），跳过")
             return
         async with self.op_lock:
             partners = load_dual_partners()
@@ -40,3 +40,12 @@ class DualMixin:
                 if done >= count:
                     logger.info("道号「%s」计划次数已全部完成", dao_id)
             logger.info("========== 双修结束（名单已遍历）==========")
+
+    def set_dual_cultivation_enabled(self, enabled: bool) -> str:
+        """运行时开关双修；返回给管理员的状态描述。"""
+        changed = self._dual_cultivation_enabled != enabled
+        self._dual_cultivation_enabled = enabled
+        state = "已开启" if enabled else "已关闭"
+        suffix = "" if changed else "（当前已是该状态）"
+        logger.info("双修%s", state)
+        return f"{state}{suffix}"

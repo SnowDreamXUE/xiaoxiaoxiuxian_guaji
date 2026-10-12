@@ -142,6 +142,7 @@ class MessagingMixin:
         if command not in (
             "/开启监控", "/关闭监控",
             "/开启传功提醒", "/关闭传功提醒",
+            "/开启双修", "/关闭双修",
         ):
             return False
         admin = self.cfg.get("admin_qq")
@@ -151,6 +152,12 @@ class MessagingMixin:
         if command in ("/开启监控", "/关闭监控"):
             self._spawn(self._run_market_command(
                 command == "/开启监控", user_id))
+        elif command in ("/开启双修", "/关闭双修"):
+            result = self.set_dual_cultivation_enabled(
+                command == "/开启双修")
+            self._spawn(self._send_group_notice(
+                f"[CQ:at,qq={user_id}] 双修{result}",
+                "双修状态通知"))
         else:
             result = self.set_beichuangong_enabled(
                 command == "/开启传功提醒")
