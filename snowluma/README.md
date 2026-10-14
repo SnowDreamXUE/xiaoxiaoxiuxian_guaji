@@ -25,7 +25,7 @@ SnowLuma 通过 OneBot v11 正向 WebSocket 与 QQ 服务通信，Windows 主机
 | 灵界离线储存 | 接近上限时自动发送“挖灵石”结算 |
 | 晚间查漏 | 每日 22:00 检查遗漏任务 |
 | 坊市监控 | 按收藏物品巡查装备和技能，发现有货时通知管理员 |
-| 验证码处理 | 优先调用硅基流动视觉模型识别并通过 SnowLuma action 点击；识别或点击失败时通知管理员人工处理，通知注明提醒原因（未开启AI自动识别、AI自动验证失败、识别/点击异常等） |
+| 验证码处理 | 支持多视觉模型并发识别交叉判定（`config/captcha_ai.json`，答案一致直接采用、仅一个成功则采用、分歧时按置信度取最高）；文件缺失或损坏时不使用 AI，遇验证码转人工。识别或点击失败时通知管理员人工处理，通知注明提醒原因（未开启AI自动识别、AI自动验证失败、识别/点击异常等） |
 
 脚本启动后会先查询登录信息、校正运行账号，然后立即执行一次状态驱动的每日流程。已经完成的任务会自动跳过，不会因为重启重复执行；普通每日流程直接使用首次「日常」查询结果，不会重复发送「日常」。悬赏令或秘境重启恢复结算后，会重新查询「日常」并继续执行剩余流程（剩余悬赏轮次、冷却任务与收尾复核），全部完成且当前为空闲时才恢复 `default_state`。
 
@@ -63,7 +63,9 @@ snowluma/
 │   ├── dual_partners.json    # 双修道号名单，不提交到 Git
 │   ├── ex_dual_partners.json
 │   ├── custom_commands.json  # 通用指令配置，不提交到 Git
-│   └── ex_custom_commands.json
+│   ├── ex_custom_commands.json
+│   ├── captcha_ai.json       # 验证码多 AI 配置，不提交到 Git
+│   └── ex_captcha_ai.json
 ├── requirements.txt      # Python 依赖
 ├── app/
 │   ├── config.py         # 配置读取、校验和项目路径
@@ -175,12 +177,7 @@ Copy-Item config\ex_config.json config\config.json
 | `send_interval` | 否 | 指令发送间隔，默认 `2.0` 秒 |
 | `api_timeout` | 否 | OneBot API 回执超时，默认 `15` 秒 |
 | `reply_timeout` | 否 | 等待小小回复超时，默认 `60` 秒 |
-| `captcha_ai_enabled` | 否 | 是否启用验证码 AI 自动识别，默认 `true` |
-| `captcha_ai_api_key` | 否 | 硅基流动 API Key；留空时自动回退人工处理 |
-| `captcha_ai_base_url` | 否 | 视觉模型接口地址，默认 `https://api.siliconflow.cn/v1` |
-| `captcha_ai_model` | 否 | 视觉模型名称，默认使用已测试的 `Qwen/Qwen3-VL-32B-Instruct` |
-| `captcha_ai_timeout` | 否 | AI 请求超时秒数，默认 `60` |
-| `captcha_ai_confidence_threshold` | 否 | AI 结果最低置信度，默认 `0.8` |
+| `captcha_ai_enabled` | 否 | 是否启用验证码 AI 自动识别（总开关），默认 `true`；AI 列表在 `config/captcha_ai.json`，该文件缺失或损坏时不使用 AI，遇验证码转人工 |
 | `captcha_click_action` | 否 | SnowLuma 点击 action，默认 `click_inline_keyboard_button` |
 | `debug` | 否 | 是否输出调试日志，默认 `true` |
 | `log_file` | 否 | 日志文件路径，默认 `log/snowluma.log` |
@@ -225,6 +222,27 @@ Copy-Item config\ex_config.json config\config.json
 - 指令回复超时不中断：单次等待超时记录日志后继续下一次发送
 
 配置文件已被 `.gitignore` 忽略，可复制 `config/ex_custom_commands.json` 后填写。
+
+### 验证码多 AI 识别
+
+`snowluma/config/captcha_ai.json` 配置多个视觉模型，遇图片验证码时并发识别并交叉判定：
+
+```json
+{
+  "providers": [
+    { "name": "主AI", "api_key": "sk-xxx", "base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-VL-32B-Instruct" },
+    { "name": "备用AI", "api_key": "sk-yyy", "base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen2.5-VL-72B-Instruct" }
+  ],
+  "timeout": 60,
+  "confidence_threshold": 0.80
+}
+```
+
+- `providers`：AI 列表（数量不限，2 个、3 个均可），每项含 `name`（日志展示名）、`api_key`（必填，留空的项自动跳过）、`base_url`（OpenAI 兼容接口，默认硅基流动）、`model`（默认 `Qwen/Qwen3-VL-32B-Instruct`）
+- 判定规则：超半数 AI 答案一致时采用多数答案（取其中置信度最高者，如 3 AI 中 2 家一致即获胜）；无多数（各家分歧或平票）时按置信度取最高；仅一个识别成功则采用该结果；各 AI 均需通过 `confidence_threshold` 才算成功；全部失败转人工并 @ 管理员
+- `timeout` / `confidence_threshold`：全局超时与置信度阈值，默认 `60` / `0.80`
+- 文件不存在、损坏或无有效 `api_key` 时视为不启用 AI，遇验证码直接转人工；`captcha_ai_enabled` 为 `false` 时同样不启用
+- 配置文件已被 `.gitignore` 忽略，可复制 `config/ex_captcha_ai.json` 后填写
 
 ## SnowLuma 与 NapCat 的差异
 

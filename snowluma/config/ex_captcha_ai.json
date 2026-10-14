@@ -1,0 +1,18 @@
+{
+  "providers": [
+    {
+      "name": "主AI",
+      "api_key": "sk-你的第一个AI密钥",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "model": "Qwen/Qwen3-VL-32B-Instruct"
+    },
+    {
+      "name": "备用AI",
+      "api_key": "sk-你的第二个AI密钥",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "model": "Qwen/Qwen2.5-VL-72B-Instruct"
+    }
+  ],
+  "timeout": 60,
+  "confidence_threshold": 0.80
+}

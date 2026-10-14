@@ -14,6 +14,7 @@ CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 DUAL_PARTNERS_PATH = os.path.join(CONFIG_DIR, "dual_partners.json")
 CUSTOM_COMMANDS_PATH = os.path.join(CONFIG_DIR, "custom_commands.json")
+CAPTCHA_AI_PATH = os.path.join(CONFIG_DIR, "captcha_ai.json")
 
 # 通用指令执行时间格式：HH:MM（24 小时制）
 CUSTOM_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -80,6 +81,26 @@ def load_config() -> dict:
     cfg.setdefault('captcha_ai_confidence_threshold', 0.80)
     cfg.setdefault('captcha_click_action', 'click_inline_keyboard_button')
     return cfg
+
+
+def load_captcha_ai():
+    """读取验证码多 AI 配置 captcha_ai.json → dict 或 None。
+
+    文件缺失、损坏或格式错误均返回 None 并记录原因；
+    此时视为不启用 AI 验证，遇验证码转人工兜底。
+    """
+    if not os.path.exists(CAPTCHA_AI_PATH):
+        return None
+    try:
+        with open(CAPTCHA_AI_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        logger.error("验证码 AI 配置读取失败（不启用 AI 验证）：%s", e)
+        return None
+    if not isinstance(data, dict):
+        logger.error("验证码 AI 配置格式错误：顶层必须是对象（不启用 AI 验证）")
+        return None
+    return data
 
 
 def load_dual_partners():

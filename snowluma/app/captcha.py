@@ -4,6 +4,8 @@
 import json
 import logging
 import re
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     from openai import OpenAI
@@ -135,32 +137,63 @@ def _parse_model_json(content: str) -> dict:
 
 
 class CaptchaAI:
-    """使用硅基流动 OpenAI 兼容接口识别验证码。"""
+    """多视觉模型识别验证码（OpenAI 兼容接口）。
+
+    支持配置多个 AI 并发识别后交叉判定：答案一致直接采用；
+    仅一个成功则采用该结果；答案分歧时取置信度最高者。
+    配置只来自 config/captcha_ai.json；文件不存在或损坏时视为
+    不启用 AI 识别，遇验证码直接转人工。
+    """
 
     def __init__(self, cfg: dict):
+        # 总开关：false 时即使已配置 AI 也不启用
         self.enabled = bool(cfg.get("captcha_ai_enabled", True))
-        self.api_key = str(cfg.get("captcha_ai_api_key") or "").strip()
-        self.base_url = str(
-            cfg.get("captcha_ai_base_url") or "https://api.siliconflow.cn/v1"
-        ).strip()
-        self.model = str(
-            cfg.get("captcha_ai_model") or "Qwen/Qwen3-VL-32B-Instruct"
-        ).strip()
-        self.timeout = float(cfg.get("captcha_ai_timeout", 60))
-        self.confidence_threshold = float(
-            cfg.get("captcha_ai_confidence_threshold", 0.80)
-        )
+        self.timeout = 60.0
+        self.confidence_threshold = 0.80
+        self.providers = self._load_providers()
 
-    def solve(self, challenge: dict) -> dict:
-        """同步调用视觉模型并返回已经过本地白名单校验的结果。"""
-        if not self.enabled:
-            raise CaptchaError("验证码 AI 已关闭")
-        if not self.api_key:
-            raise CaptchaError("未配置 captcha_ai_api_key")
-        if OpenAI is None:
-            raise CaptchaError("当前 Python 环境未安装 openai SDK")
-        if not self.base_url.startswith(("http://", "https://")):
-            raise CaptchaError("captcha_ai_base_url 不是有效的 HTTP 地址")
+    def _load_providers(self) -> list:
+        """加载 captcha_ai.json 的多 AI 配置；缺失/损坏时返回空列表。"""
+        from .config import load_captcha_ai
+
+        file_cfg = load_captcha_ai()
+        providers = []
+        if file_cfg:
+            self.timeout = float(file_cfg.get("timeout", self.timeout))
+            self.confidence_threshold = float(
+                file_cfg.get("confidence_threshold", self.confidence_threshold))
+            for idx, item in enumerate(file_cfg.get("providers") or [], 1):
+                api_key = str(item.get("api_key") or "").strip()
+                if not api_key:
+                    logger.warning("captcha_ai.json 第 %d 个 AI 缺少 api_key，已跳过", idx)
+                    continue
+                providers.append({
+                    "name": str(item.get("name") or f"AI-{idx}").strip(),
+                    "api_key": api_key,
+                    "base_url": str(
+                        item.get("base_url") or "https://api.siliconflow.cn/v1"
+                    ).strip(),
+                    "model": str(
+                        item.get("model") or "Qwen/Qwen3-VL-32B-Instruct"
+                    ).strip(),
+                })
+        if providers:
+            logger.info(
+                "验证码 AI 已加载 %d 个模型：%s",
+                len(providers),
+                "、".join(p["name"] for p in providers),
+            )
+        else:
+            logger.warning(
+                "未加载到任何验证码 AI（captcha_ai.json 缺失、损坏或无有效配置），"
+                "遇验证码将转人工处理")
+        return providers
+
+    def _solve_with(self, provider: dict, challenge: dict) -> dict:
+        """调用单个视觉模型并返回经过本地白名单校验的结果。"""
+        base_url = provider["base_url"]
+        if not base_url.startswith(("http://", "https://")):
+            raise CaptchaError(f"{provider['name']} 的 base_url 不是有效的 HTTP 地址")
 
         choices = [
             {"button_id": button["button_id"], "label": button["label"]}
@@ -176,19 +209,19 @@ class CaptchaAI:
             f"候选项：{json.dumps(choices, ensure_ascii=False)}"
         )
         logger.debug(
-            "验证码 AI 请求：model=%s prompt=%s image_url=%s",
-            self.model, prompt, challenge["image_url"],
+            "验证码 AI 请求（%s）：model=%s prompt=%s image_url=%s",
+            provider["name"], provider["model"], prompt, challenge["image_url"],
         )
 
         try:
             client = OpenAI(
-                api_key=self.api_key,
-                base_url=self.base_url,
+                api_key=provider["api_key"],
+                base_url=base_url,
                 timeout=self.timeout,
                 max_retries=0,
             )
             response = client.chat.completions.create(
-                model=self.model,
+                model=provider["model"],
                 temperature=0,
                 max_tokens=200,
                 messages=[
@@ -202,20 +235,20 @@ class CaptchaAI:
                 ],
             )
         except Exception as error:
-            raise CaptchaError(f"硅基流动 SDK 调用失败：{error}") from error
+            raise CaptchaError(f"{provider['name']} SDK 调用失败：{error}") from error
 
         choices_result = getattr(response, "choices", None) or []
         if not choices_result:
-            raise CaptchaError("模型没有返回 choices")
+            raise CaptchaError(f"{provider['name']} 没有返回 choices")
         content = _content_to_text(choices_result[0].message.content)
         if not content:
-            raise CaptchaError("模型没有返回文本结果")
-        logger.debug("验证码 AI 返回：%s", content)
+            raise CaptchaError(f"{provider['name']} 没有返回文本结果")
+        logger.debug("验证码 AI 返回（%s）：%s", provider["name"], content)
         result = _parse_model_json(content)
 
         button_id = result.get("button_id")
         if button_id is None:
-            raise CaptchaError("模型无法确定按钮")
+            raise CaptchaError(f"{provider['name']} 无法确定按钮")
         button_id = str(button_id).strip()
         button = next(
             (item for item in challenge["buttons"]
@@ -223,26 +256,89 @@ class CaptchaAI:
             None,
         )
         if button is None:
-            raise CaptchaError(f"模型选择了不存在的按钮：{button_id!r}")
+            raise CaptchaError(
+                f"{provider['name']} 选择了不存在的按钮：{button_id!r}")
 
         try:
             confidence = float(result.get("confidence", 0))
         except (TypeError, ValueError) as error:
-            raise CaptchaError("模型返回的 confidence 无效") from error
+            raise CaptchaError(
+                f"{provider['name']} 返回的 confidence 无效") from error
         if not 0 <= confidence <= 1:
-            raise CaptchaError(f"模型返回的 confidence 超出范围：{confidence}")
+            raise CaptchaError(
+                f"{provider['name']} 返回的 confidence 超出范围：{confidence}")
         if confidence < self.confidence_threshold:
             raise CaptchaError(
-                f"模型置信度过低：{confidence:.3f} < "
+                f"{provider['name']} 置信度过低：{confidence:.3f} < "
                 f"{self.confidence_threshold:.3f}"
             )
 
         return {
             **result,
+            "provider": provider["name"],
             "button_id": button["button_id"],
             "label": button["label"],
             "confidence": confidence,
         }
+
+    def solve(self, challenge: dict) -> dict:
+        """并发调用全部 AI 并交叉判定，返回最终识别结果。"""
+        if not self.enabled:
+            raise CaptchaError("验证码 AI 已关闭")
+        if not self.providers:
+            raise CaptchaError("未配置任何验证码 AI（config/captcha_ai.json）")
+        if OpenAI is None:
+            raise CaptchaError("当前 Python 环境未安装 openai SDK")
+
+        # 各 AI 并发识别，单个失败不影响其他
+        with ThreadPoolExecutor(max_workers=len(self.providers)) as pool:
+            futures = [
+                (provider["name"],
+                 pool.submit(self._solve_with, provider, challenge))
+                for provider in self.providers
+            ]
+            outcomes = []
+            for name, future in futures:
+                try:
+                    outcomes.append((name, future.result()))
+                except CaptchaError as error:
+                    logger.warning("验证码 AI「%s」识别失败：%s", name, error)
+                    outcomes.append((name, None))
+
+        succeeded = [(name, r) for name, r in outcomes if r is not None]
+        if not succeeded:
+            # 各 AI 的具体失败原因已在上方逐条 warning，此处仅汇总
+            raise CaptchaError(f"全部 {len(outcomes)} 个 AI 识别失败")
+
+        if len(succeeded) == 1:
+            name, result = succeeded[0]
+            logger.info(
+                "仅「%s」识别成功：按钮 %s（置信度 %.3f）",
+                name, result["label"], result["confidence"])
+            return result
+
+        # 多个成功：严格多数答案一致（超半数）直接采用，无多数时按置信度取最高
+        descriptions = "，".join(
+            f"「{name}」选 {r['label']}(置信度 {r['confidence']:.3f})"
+            for name, r in succeeded)
+        votes = Counter(r["button_id"] for _, r in succeeded)
+        top_id, top_votes = votes.most_common(1)[0]
+        if top_votes * 2 > len(succeeded):
+            # 多数一致（含全部一致）：取多数答案中置信度最高者
+            best = max(
+                (r for _, r in succeeded if r["button_id"] == top_id),
+                key=lambda r: r["confidence"])
+            logger.info(
+                "多 AI 识别多数一致（%s），采用 %s（%d/%d 票，置信度 %.3f）",
+                descriptions, best["label"], top_votes, len(succeeded),
+                best["confidence"])
+        else:
+            best = max(succeeded, key=lambda item: item[1]["confidence"])[1]
+            logger.warning(
+                "多 AI 识别无多数（%s），按置信度采用「%s」的选择 %s（%.3f）",
+                descriptions, best["provider"], best["label"],
+                best["confidence"])
+        return best
 
     @staticmethod
     def click_params(challenge: dict, result: dict) -> dict:
