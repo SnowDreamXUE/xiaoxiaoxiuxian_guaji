@@ -73,7 +73,8 @@ def parse_daily(text: str) -> DailyStatus:
     st.pill_done = bool(re.search(rf"✅\s*{pill_label}(?:[：:]|$)", text))
 
     sect_label = _label_pattern("宗门任务")
-    m = re.search(rf"{sect_label}[：:]\s*剩\s*(\d+)\s*/\s*4", text)
+    # 兼容「宗门任务：进行中，剩 3/4 次」等带状态前缀的行
+    m = re.search(rf"{sect_label}[：:][^\n]*?剩\s*(\d+)\s*/\s*4", text)
     if m:
         st.sect_left = int(m.group(1))
 
@@ -81,7 +82,7 @@ def parse_daily(text: str) -> DailyStatus:
         _label_pattern(name)
         for name in ("悬赏令刷新", "悬赏令结算", "悬赏令")
     )
-    m = re.search(rf"(?:{bounty_labels})[：:]?\s*剩\s*(\d+)\s*/\s*3", text)
+    m = re.search(rf"(?:{bounty_labels})[：:][^\n]*?剩\s*(\d+)\s*/\s*3", text)
     if m:
         st.bounty_left = int(m.group(1))
 

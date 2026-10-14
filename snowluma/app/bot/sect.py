@@ -14,9 +14,13 @@ logger = logging.getLogger("snowluma")
 
 class SectMixin:
     async def refresh_task(self) -> str:
-        """刷新任务直至返回新任务详情，正常刷新之间至少间隔 60 秒。"""
+        """刷新任务直至返回新任务详情，正常刷新之间至少间隔 60 秒。
+
+        间隔需覆盖 NapCat 消息延迟（本地发送到服务器收到的 2~3 秒），
+        否则到点重发仍会「时间还没到」；冷却重试同样加缓冲。
+        """
         command = "宗门任务刷新"
-        interval = 61.0
+        interval = 65.0
         last_sent = self._last_command_sent_at.get(command)
         if last_sent is not None:
             elapsed = asyncio.get_running_loop().time() - last_sent
@@ -35,7 +39,7 @@ class SectMixin:
                 return r
 
             cooldown = parse_cooldown_seconds(r)
-            wait_seconds = cooldown
+            wait_seconds = cooldown + 5
             logger.info(
                 "刷新冷却中，剩余 %d 秒，等待 %.0f 秒后重发",
                 cooldown,
