@@ -80,7 +80,8 @@ async def main():
             (12, 31, bot.explore_secret_realm, "秘境探索"),
             (22, 0, bot.nightly_check, "晚间查漏"),
             # 双修调度始终注册：默认状态取自配置，运行时由管理员指令开关
-            (10, 0, bot.run_dual_cultivation, "双修"),
+            (int(cfg["dual_time"][:2]), int(cfg["dual_time"][3:5]),
+             bot.run_dual_cultivation, "双修"),
         ]
         if not cfg.get("dual_cultivation", False):
             logger.info("双修默认关闭（config.json dual_cultivation=false），"

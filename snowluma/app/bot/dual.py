@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""双修：每日 10:00 按名单依次执行。"""
+"""双修：每日 07:30 按名单依次执行。"""
 
 import logging
 from ..config import load_dual_partners

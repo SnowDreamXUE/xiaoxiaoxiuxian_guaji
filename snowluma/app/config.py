@@ -68,6 +68,12 @@ def load_config() -> dict:
         sys.exit(1)
     cfg["master_qq"] = int(master_qq) if master_qq else None
     cfg.setdefault("dual_cultivation", False)
+    dual_time = str(cfg.get("dual_time") or "07:30").strip()
+    match = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", dual_time)
+    if not match:
+        print("config.json 的 dual_time 必须是 HH:MM 格式，例如 07:30")
+        sys.exit(1)
+    cfg["dual_time"] = dual_time
     cfg.setdefault("reconnect_initial_seconds", 5)
     cfg.setdefault("reconnect_max_seconds", 60)
     cfg.setdefault("send_interval", 2.0)

@@ -12,6 +12,7 @@
   "daily_hour": 8,
   "market_monitor": true,
   "dual_cultivation": false,
+  "dual_time": "07:30",
   "send_interval": 2.0,
   "api_timeout": 15,
   "reply_timeout": 60,
