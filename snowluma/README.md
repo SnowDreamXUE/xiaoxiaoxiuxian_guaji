@@ -186,6 +186,18 @@ Copy-Item config\ex_config.json config\config.json
 
 配置文件统一存放在 `snowluma/config/` 文件夹。`config.json` 含有群号、QQ 号和 token，已被 `.gitignore` 忽略。请只提交 `ex_config.json` 模板，不要提交真实配置。
 
+### 秘域自选丹药
+
+在 `snowluma/app/bot/realm.py` 中修改 `DOMAIN_PREFERRED_PILLS`，填写秘域备药面板上的丹药名称：
+
+```python
+DOMAIN_PREFERRED_PILLS = ["凝神丹"]
+```
+
+- 按列表顺序携带指定丹药；只配置一颗时只携带这一颗，不会补足三颗
+- 名单为空或任一指定丹药未出现在当前面板时，自动改为携带面板最后三颗
+- 修改后需重启脚本生效
+
 ### 双修名单
 
 开启 `dual_cultivation` 后，每日按 `dual_time` 配置的时间，默认 07:30，按 `snowluma/config/dual_partners.json` 名单依次发送「双修 道号」：

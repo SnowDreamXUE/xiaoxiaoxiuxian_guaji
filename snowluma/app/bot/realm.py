@@ -22,6 +22,7 @@ DOMAIN_CONFIRM_TIMEOUT = 60.0
 DOMAIN_STAGE_ATTEMPTS = 3
 # 秘域出发回复未解析到时长时的默认等待（分钟）
 DOMAIN_DEFAULT_MINUTES = 120.0
+DOMAIN_PREFERRED_PILLS = ["天命血凝丹"]
 
 # 各秘域隐藏路线（低危/中危/高危各一处），来自 doc/小小修仙秘域地图信息.md
 DOMAIN_HIDDEN_ROUTES = {
@@ -189,11 +190,16 @@ class RealmMixin:
 
     @staticmethod
     def _pick_pill_buttons(buttons):
-        """候选丹药按钮（以「丹」结尾，排除出发/清除等功能按钮），默认取最后 3 个。"""
+        """按内置偏好选择丹药；偏好无效时默认取最后 3 个。"""
         pills = [
             b for b in buttons
             if str(b.get("label") or "").endswith("丹")
         ]
+        if DOMAIN_PREFERRED_PILLS:
+            pill_by_label = {str(button.get("label") or ""): button
+                             for button in pills}
+            if all(name in pill_by_label for name in DOMAIN_PREFERRED_PILLS):
+                return [pill_by_label[name] for name in DOMAIN_PREFERRED_PILLS]
         return pills[-3:]
 
     async def _click_inline_button(self, raw: dict, button: dict):
@@ -292,7 +298,7 @@ class RealmMixin:
         return None
 
     async def _domain_pill_stage(self, raw: dict) -> bool:
-        """备药选区：点击最后 3 颗丹药。
+        """备药选区：点击偏好丹药，偏好无效时点击最后 3 颗。
 
         验证码触发后发送「秘域重选丹药」重新开始本阶段。
         """
@@ -302,7 +308,7 @@ class RealmMixin:
                 logger.error("秘域备药面板未解析到丹药按钮，放弃备药")
                 return False
             logger.info(
-                "秘域备药（第 %d 次尝试，最后三颗）：%s",
+                "秘域备药（第 %d 次尝试）：%s",
                 attempt, "、".join(str(b.get("label")) for b in pills))
             if await self._click_stage_buttons(raw, pills):
                 return True
