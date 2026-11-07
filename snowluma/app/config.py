@@ -62,6 +62,13 @@ def load_config() -> dict:
             cfg["realm_type"] = realm_type
     else:
         cfg["realm_type"] = "秘境"
+    # 手动触发「探索秘域」后由地图面板接管流程；notice 控制是否回群提示
+    for key in ("manual_secret_realm", "manual_secret_realm_notice"):
+        value = cfg.get(key, True)
+        if not isinstance(value, bool):
+            print(f"config.json 的 {key} 只能是 true 或 false")
+            sys.exit(1)
+        cfg[key] = value
     master_qq = str(cfg.get("master_qq") or "").strip()
     if master_qq and not master_qq.isdigit():
         print("config.json 的 master_qq 只能是 QQ 号数字")

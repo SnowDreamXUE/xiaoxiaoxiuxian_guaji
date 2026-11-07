@@ -29,6 +29,12 @@ class BaseMixin:
         self.op_lock = asyncio.Lock()
         # 秘域选区等按钮点击流程：等待回复的原始事件（含 inline_keyboard）
         self._raw_reply_future: asyncio.Future = None
+        # 秘域流程跨越 60 分钟等待，op_lock 会临时释放，需独立标志防止重入
+        self._secret_realm_active = False
+        # 已消费的秘域地图面板标识，防止同一张面板被多个消费者使用
+        self._claimed_domain_panel_ids: set = set()
+        # 手动「探索秘域」触发者（{user_id, until}），仅用于接管反馈
+        self._domain_trigger_hint: dict = None
         self._last_command_sent_at: dict[str, float] = {}
         self._bg_tasks = set()
         # 验证码状态：验证码期间暂停新指令，原指令等待人工验证后继续
@@ -160,17 +166,36 @@ class BaseMixin:
             if not self._captcha_cleared.is_set():
                 await asyncio.wait_for(
                     self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
-            await self.client.send_group(text)
+            # 先挂等待器再发送，避免面板先到、future 后挂时丢按钮数据
+            future = self._arm_raw_reply()
             try:
-                return await self.wait_raw_reply(timeout)
+                await self.client.send_group(text)
+                reply = await asyncio.wait_for(future, timeout)
             except asyncio.TimeoutError:
+                self._disarm_raw_reply(future)
                 if not self._captcha_cleared.is_set():
                     # 等待期间触发验证码：等通过后重发一次
                     await asyncio.wait_for(
                         self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
                 logger.warning("发送「%s」后 %.0f 秒未收到回复（第 %d 次）",
                                text, timeout, attempt)
+                continue
+            except BaseException:
+                self._disarm_raw_reply(future)
+                raise
+            self._disarm_raw_reply(future)
+            return reply
         raise TimeoutError(f"指令「{text}」两次均未收到回复，请人工检查")
+
+    def _claim_domain_panel(self, panel_id) -> bool:
+        """登记面板标识；已登记说明该面板被消费过，返回 False。"""
+        key = str(panel_id) if panel_id is not None else ""
+        if not key:
+            return True
+        if key in self._claimed_domain_panel_ids:
+            return False
+        self._claimed_domain_panel_ids.add(key)
+        return True
 
     @staticmethod
     def _drain_queue(queue: asyncio.Queue[str]):

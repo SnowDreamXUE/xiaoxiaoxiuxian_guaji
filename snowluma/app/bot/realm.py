@@ -23,6 +23,9 @@ DOMAIN_STAGE_ATTEMPTS = 3
 # 秘域出发回复未解析到时长时的默认等待（分钟）
 DOMAIN_DEFAULT_MINUTES = 120.0
 DOMAIN_PREFERRED_PILLS = ["天命血凝丹"]
+# 秘域选区：最多选 3 处地区，其中高危地区最多 1 处
+DOMAIN_ZONE_LIMIT = 3
+DOMAIN_MAX_HIGH_ZONES = 1
 
 # 各秘域隐藏路线（低危/中危/高危各一处），来自 doc/小小修仙秘域地图信息.md
 DOMAIN_HIDDEN_ROUTES = {
@@ -49,10 +52,17 @@ class RealmMixin:
     async def _explore_by_type(
             self, status: DailyStatus = None, original_state: str = None):
         """按 realm_type 分发探索流程。"""
-        if self._realm_type() == "秘域":
-            await self._explore_secret_domain(status, original_state)
-        else:
-            await self._explore_secret_realm(status, original_state)
+        if self._secret_realm_active:
+            logger.info("已有探索流程进行中，跳过本次分发")
+            return
+        self._secret_realm_active = True
+        try:
+            if self._realm_type() == "秘域":
+                await self._explore_secret_domain(status, original_state)
+            else:
+                await self._explore_secret_realm(status, original_state)
+        finally:
+            self._secret_realm_active = False
 
     async def _maybe_explore_secret_realm(
             self, st: DailyStatus, original_state: str):
@@ -75,6 +85,9 @@ class RealmMixin:
             logger.info("realm_type 未配置，跳过自动探索")
             return
         async with self.op_lock:
+            if self._secret_realm_active:
+                logger.info("已有探索流程进行中，跳过本次定时探索")
+                return
             r = await self.cmd("日常")
             st = parse_daily(r)
             if st.bounty_in_progress:
@@ -173,20 +186,52 @@ class RealmMixin:
                 return None
         return picked
 
-    def _pick_zone_buttons(self, raw: dict, buttons):
-        """现世地区按钮（低·/中·/高· 前缀，禁区不参与）。
+    @staticmethod
+    def _zone_grade(button: dict) -> str:
+        """按标签前缀分类：低·/中·/高· 为可选地区，禁... 为禁区，其他不可选。"""
+        label = str(button.get("label") or "").strip()
+        for grade in ("低", "中", "高"):
+            if label.startswith(f"{grade}·"):
+                return grade
+        if label.startswith("禁"):
+            return "禁"
+        return ""
 
-        面板完整现世隐藏路线（低/中/高各一处）时优先选择隐藏路线，
-        否则默认取最后 3 个。
+    def _pick_zone_buttons(self, raw: dict, buttons):
+        """分类选取现世地区：禁区不选、高危最多 1 个、优先中危再低危，最多 3 个。
+
+        面板完整现世隐藏路线时优先采用隐藏路线，但仍按同一套分类与
+        高危上限校验；否则按低/中/高分类补足名额，输出保持面板顺序。
         """
-        zones = [
-            b for b in buttons
-            if re.match(r"^[低中高]·\S", str(b.get("label") or ""))
-        ]
+        entries = []
+        for index, button in enumerate(buttons):
+            grade = self._zone_grade(button)
+            if grade:
+                entries.append((index, button, grade))
+        zones = [button for _, button, grade in entries if grade != "禁"]
         hidden = self._match_hidden_route(raw, zones)
         if hidden:
-            return hidden, True
-        return zones[-3:], False
+            hidden_ids = {id(button) for button in hidden}
+            picked = [
+                entry for entry in entries
+                if id(entry[1]) in hidden_ids and entry[2] != "禁"
+            ]
+            if (len(picked) == DOMAIN_ZONE_LIMIT
+                    and sum(1 for entry in picked if entry[2] == "高")
+                    <= DOMAIN_MAX_HIGH_ZONES):
+                return [entry[1] for entry in picked], True
+        selected = [
+            entry for entry in entries if entry[2] == "高"
+        ][-DOMAIN_MAX_HIGH_ZONES:]
+        for grade in ("中", "低"):
+            remaining = DOMAIN_ZONE_LIMIT - len(selected)
+            if remaining <= 0:
+                break
+            selected += [
+                entry for entry in entries if entry[2] == grade
+            ][-remaining:]
+        selected.sort(key=lambda entry: entry[0])
+        return [entry[1] for entry in selected], False
 
     @staticmethod
     def _pick_pill_buttons(buttons):
@@ -267,7 +312,7 @@ class RealmMixin:
         return None
 
     async def _domain_zone_stage(self, raw: dict):
-        """地区选区：点击最后 3 处地区并等待路线确认，返回确认消息原始事件。
+        """地区选区：按分类规则点击地区并等待路线确认，返回确认消息原始事件。
 
         验证码触发或确认超时后发送「秘域重选地区」重新开始本阶段。
         """
@@ -277,7 +322,7 @@ class RealmMixin:
             if not zones:
                 logger.error("秘域地区面板未解析到地区按钮，放弃选区")
                 return None
-            route_name = "隐藏路线" if is_hidden else "最后三处"
+            route_name = "隐藏路线" if is_hidden else "分类选取"
             logger.info(
                 "秘域选区（第 %d 次尝试，%s）：%s",
                 attempt, route_name, "、".join(str(b.get("label")) for b in zones))
@@ -317,22 +362,30 @@ class RealmMixin:
         return False
 
     async def _explore_secret_domain(
-            self, status: DailyStatus = None, original_state: str = None):
-        """秘域探索：选区/备药用按钮点击，出发与结算用文本指令。"""
+            self, status: DailyStatus = None, original_state: str = None,
+            initial_raw: dict = None):
+        """秘域探索：选区/备药用按钮点击，出发与结算用文本指令。
+
+        initial_raw 为已接管的小小地图面板，传入时跳过「探索秘域」发送。
+        """
         logger.info("========== 秘域探索开始 ==========")
         # 前置：探索需处于非闭关状态，记录原状态用于事后恢复
         if status is None:
             status = parse_daily(await self.cmd("日常"))
         if original_state is None:
             original_state = status.state
+        if initial_raw is not None and status.realm_in_progress:
+            logger.warning("接管面板时秘域已在探索中，放弃本次接管")
+            return False
         if status.state == "闭关中":
             await self.cmd("出关")
         elif status.state == "宗门闭关中":
             await self.cmd("宗门出关")
         self._drain_queue(self.realm_done_q)
         try:
-            # 1. 打开秘域地图（现世地区按钮）
-            raw = await self.cmd_raw("探索秘域")
+            # 1. 打开秘域地图（现世地区按钮）；接管时直接复用面板
+            raw = initial_raw if initial_raw is not None else await self.cmd_raw(
+                "探索秘域")
             # 2. 地区选区 → 等待路线确认（备药按钮）
             raw = await self._domain_zone_stage(raw)
             if raw is None:
@@ -345,13 +398,13 @@ class RealmMixin:
         except (TimeoutError, asyncio.TimeoutError) as error:
             logger.error("秘域探索中止：%s", error)
             await self._restore_seclusion(original_state)
-            return
+            return False
         # 5. 解析进入与探索时长
         entered, domain_name, minutes = parse_secret_domain_entry(r)
         if not entered:
             logger.warning("未能进入秘域（可能今日已探索）：%s", r[:100])
             await self._restore_seclusion(original_state)
-            return
+            return False
         if minutes is None:
             minutes = DOMAIN_DEFAULT_MINUTES
         logger.info("已踏入秘域【%s】，探索时长 %.1f 分钟，等待结束提醒",
@@ -371,9 +424,38 @@ class RealmMixin:
         else:
             logger.info("秘域结算：%s", r[:100])
         await self._restore_seclusion(original_state)
+        return True
+
+    async def _run_takeover_domain(self, panel: dict):
+        """使用小小返回的地图面板接管秘域流程；active 已由消息层占位。"""
+        try:
+            async with self.op_lock:
+                if not self._secret_realm_active:
+                    return
+                ok = await self._explore_secret_domain(initial_raw=panel)
+            if not ok:
+                self._domain_notice("秘域接管失败，请稍后重试")
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.exception("秘域接管流程异常：%s", error)
+            self._domain_notice("秘域接管失败，请稍后重试")
+        finally:
+            self._secret_realm_active = False
 
     async def _resume_active_secret_realm(self):
         """重启恢复进行中的秘境/秘域：等待结束通知后结算，返回结算后的日常回复。"""
+        if self._secret_realm_active:
+            logger.info("已有探索流程进行中，跳过重启恢复")
+            return await self.cmd("日常")
+        self._secret_realm_active = True
+        try:
+            return await self._resume_active_secret_realm_locked()
+        finally:
+            self._secret_realm_active = False
+
+    async def _resume_active_secret_realm_locked(self):
+        """重启恢复的实际流程；调用方负责占位 active 并在 finally 清理。"""
         realm_type = self._realm_type()
         if realm_type not in ("秘境", "秘域"):
             logger.warning(

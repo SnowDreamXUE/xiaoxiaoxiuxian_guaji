@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+import time
 from ..captcha import CaptchaError, extract_challenge
 from ..parsers import (
     get_message_text,
@@ -17,6 +18,12 @@ MINING_COMMAND = "挖灵石"
 CAPTCHA_BLOCK_SECONDS = 600
 # 验证码校验失败后等待此时间再解除拦截、继续原指令流程
 CAPTCHA_FAIL_RESUME_SECONDS = 60
+# 秘域地图面板特征与有效期：过期面板不接管，避免重连补推触发新流程
+DOMAIN_PANEL_MARKER = "【秘域探险"
+DOMAIN_PANEL_MAX_AGE_SECONDS = 120
+# 手动触发提示保留时长，仅用于接管反馈时 @ 触发者
+DOMAIN_TRIGGER_HINT_SECONDS = 60
+DOMAIN_TRIGGER_TEXT = "探索秘域"
 
 logger = logging.getLogger("snowluma")
 
@@ -52,6 +59,7 @@ class MessagingMixin:
             at_me = text.startswith(f"@{self.cfg['self_name']}")
 
         user_id = data.get("user_id", 0)
+        self._remember_domain_trigger(text, user_id, data)
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "群消息 [user=%s] at_me=%s text=%s",
@@ -61,6 +69,123 @@ class MessagingMixin:
             )
         if text or at_me:
             await self._on_group_message(text, user_id, at_me, data)
+
+    def _is_self_message(self, raw: dict) -> bool:
+        """判断事件是否由挂机号自己发送（兼容 message_sent 与 message 两种形态）。"""
+        if raw.get("post_type") == "message_sent":
+            return True
+        self_id = raw.get("self_id")
+        sender = raw.get("sender") or {}
+        for value in (raw.get("user_id"), sender.get("user_id")):
+            if value is None:
+                continue
+            if str(value) == str(self.cfg.get("self_qq")):
+                return True
+            if self_id is not None and str(value) == str(self_id):
+                return True
+        return False
+
+    def _remember_domain_trigger(self, text: str, user_id, raw: dict):
+        """记录「探索秘域」的人类触发者，仅用于接管失败/成功时 @ 提示。"""
+        if not self.cfg.get("manual_secret_realm", True):
+            return
+        if text.strip() != DOMAIN_TRIGGER_TEXT:
+            return
+        if self._is_self_message(raw):
+            return
+        bot_qq = self.cfg.get("bot_qq")
+        if bot_qq and str(user_id) == str(bot_qq):
+            return
+        self._domain_trigger_hint = {
+            "user_id": user_id,
+            "until": asyncio.get_running_loop().time()
+            + DOMAIN_TRIGGER_HINT_SECONDS,
+        }
+        logger.debug("记录秘域触发者：user=%s", user_id)
+
+    def _domain_trigger_user(self):
+        hint = getattr(self, "_domain_trigger_hint", None)
+        if not hint:
+            return None
+        if asyncio.get_running_loop().time() > hint["until"]:
+            self._domain_trigger_hint = None
+            return None
+        return hint["user_id"]
+
+    def _domain_notice(self, text: str):
+        """向触发者发送一句简短反馈；无人类触发者或关闭提示时静默。"""
+        if not self.cfg.get("manual_secret_realm_notice", True):
+            return
+        user = self._domain_trigger_user()
+        if not user:
+            return
+        self._domain_trigger_hint = None
+        self._spawn(self._send_group_notice(
+            f"[CQ:at,qq={user}] {text}", "秘域接管通知"))
+
+    def _is_domain_map_panel(self, raw: dict, text: str) -> bool:
+        """识别小小返回的秘域地图面板（非路线/备药面板）。"""
+        if DOMAIN_PANEL_MARKER not in text:
+            return False
+        if not self._flat_buttons(raw):
+            return False
+        if raw.get("post_type") != "message":
+            return False
+        if raw.get("message_type") != "group":
+            return False
+        if int(raw.get("group_id", 0)) != int(self.cfg["group_id"]):
+            return False
+        bot_qq = self.cfg.get("bot_qq")
+        if not bot_qq or str(raw.get("user_id")) != str(bot_qq):
+            return False
+        return True
+
+    @staticmethod
+    def _domain_panel_key(raw: dict) -> str:
+        for key in ("message_id", "message_seq"):
+            value = raw.get(key)
+            if value not in (None, ""):
+                return str(value)
+        return ""
+
+    @staticmethod
+    def _domain_panel_age(raw: dict) -> float:
+        sent_at = raw.get("time")
+        if sent_at is None:
+            return 0.0
+        try:
+            return max(0.0, time.time() - float(sent_at))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _maybe_takeover_domain_panel(self, text: str, raw: dict) -> bool:
+        """空闲时接管秘域地图面板；无论是否接管都吞掉面板，避免污染回复队列。"""
+        if not self.cfg.get("manual_secret_realm", True):
+            return False
+        if not self._is_domain_map_panel(raw, text):
+            return False
+        key = self._domain_panel_key(raw)
+        if not key:
+            logger.warning("秘域地图面板缺少 message_id/message_seq，忽略接管")
+            self._domain_notice("秘域接管失败，请稍后重试")
+            return True
+        if self._domain_panel_age(raw) > DOMAIN_PANEL_MAX_AGE_SECONDS:
+            logger.warning("秘域地图面板已过期，忽略接管：message_id=%s", key)
+            self._domain_notice("秘域地图已过期，未接管")
+            return True
+        if self._secret_realm_active or self.op_lock.locked():
+            logger.info("秘域地图面板到达但已有流程/任务执行，丢弃：%s", key)
+            self._domain_notice("秘域流程正在执行中，未接管")
+            return True
+        if not self._claim_domain_panel(key):
+            logger.info("秘域地图面板已被消费，忽略重复：%s", key)
+            return True
+        # 同一事件回调内完成占位，避免下一个面板事件插入
+        self._secret_realm_active = True
+        logger.info("接管秘域地图面板：message_id=%s", key)
+        self._domain_notice("已接管本次秘域探索")
+        self._spawn(self._run_takeover_domain(raw))
+        return True
 
     async def _on_group_message(self, text: str, user_id, at_me: bool, raw: dict = None):
         """处理管理员控制指令及小小 @ 挂机号的回复。"""
@@ -132,7 +257,15 @@ class MessagingMixin:
         # 按钮点击流程等待原始事件（含 inline_keyboard）时优先交给它，
         # 不再进入文本队列，避免污染其他指令的回复等待
         if self._raw_reply_future is not None and not self._raw_reply_future.done():
+            if self._is_domain_map_panel(raw, text):
+                key = self._domain_panel_key(raw)
+                if key and not self._claim_domain_panel(key):
+                    logger.info("原始回复面板已被消费，忽略重复：%s", key)
+                    return
             self._raw_reply_future.set_result(raw)
+            return
+        # 空闲时接管小小返回的秘域地图面板；命中后吞掉面板，不进回复队列
+        if self._maybe_takeover_domain_panel(text, raw):
             return
         self.reply_q.put_nowait(text)
 
