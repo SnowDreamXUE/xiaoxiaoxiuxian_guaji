@@ -52,6 +52,8 @@ class BaseMixin:
         self._beichuangong_enabled = bool(cfg.get("master_qq"))
         # 双修：默认取配置 dual_cultivation，可由管理员指令运行时开关
         self._dual_cultivation_enabled = bool(cfg.get("dual_cultivation"))
+        # 药材自动上架：管理员「/药材」触发，运行中防止重复触发
+        self._herb_listing_active = False
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""
@@ -106,8 +108,12 @@ class BaseMixin:
                 return text
             logger.debug("跳过无关回复：%s", text[:60])
 
-    async def cmd(self, text: str, timeout: float = None):
-        """发送指令并等待回复（超时自动重发一次，仍超时则告警）"""
+    async def cmd(self, text: str, timeout: float = None, keywords=None):
+        """发送指令并等待回复（超时自动重发一次，仍超时则告警）。
+
+        keywords 指定时只接受包含任一关键字的回复，无关回复继续等待
+        （验证码消息仍由全局验证流程处理）。
+        """
         # 验证码待处理期间等待人工完成，避免继续发送触发更多验证
         if not self._captcha_cleared.is_set():
             await self._captcha_cleared.wait()
@@ -118,7 +124,7 @@ class BaseMixin:
         for attempt in (1, 2):
             await self.client.send_group(text)
             try:
-                return await self.wait_reply(timeout=timeout)
+                return await self.wait_reply(keywords=keywords, timeout=timeout)
             except asyncio.TimeoutError:
                 logger.warning("发送「%s」后 %.0f 秒未收到回复（第 %d 次）",
                                text, timeout, attempt)

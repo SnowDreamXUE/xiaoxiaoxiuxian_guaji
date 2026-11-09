@@ -276,6 +276,7 @@ class MessagingMixin:
             "/开启监控", "/关闭监控",
             "/开启传功提醒", "/关闭传功提醒",
             "/开启双修", "/关闭双修",
+            "/药材",
         ):
             return False
         admin = self.cfg.get("admin_qq")
@@ -285,6 +286,17 @@ class MessagingMixin:
         if command in ("/开启监控", "/关闭监控"):
             self._spawn(self._run_market_command(
                 command == "/开启监控", user_id))
+        elif command == "/药材":
+            if self._herb_listing_active:
+                self._spawn(self._send_group_notice(
+                    f"[CQ:at,qq={user_id}] 药材上架正在执行中，请等待完成",
+                    "药材上架状态通知"))
+            else:
+                self._herb_listing_active = True
+                self._spawn(self.run_herb_listing())
+                self._spawn(self._send_group_notice(
+                    f"[CQ:at,qq={user_id}] 开始自动上架药材背包",
+                    "药材上架状态通知"))
         elif command in ("/开启双修", "/关闭双修"):
             result = self.set_dual_cultivation_enabled(
                 command == "/开启双修")

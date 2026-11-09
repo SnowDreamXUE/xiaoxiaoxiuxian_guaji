@@ -287,6 +287,24 @@ def _parse_market_name(value: str) -> str:
     return name.translate(str.maketrans("", "", _ZERO_WIDTH)).strip()
 
 
+def parse_herb_backpack(text: str):
+    """解析「药材背包」回复的当前页药材 → [(名称, 数量)]
+
+    行格式：玉髓芝 - 数量：1 炼金 | 坊市数据 | 快速上架
+    名称可能为 Markdown 链接（复用坊市名称清洗）；
+    仅解析带「数量：N」的药材行，品阶表头与分页行自然跳过。
+    """
+    result = []
+    for line in text.splitlines():
+        m = re.match(r"^\s*(.+?)\s*-\s*数量[：:]\s*(\d+)", line.strip())
+        if not m:
+            continue
+        name = _parse_market_name(m.group(1))
+        if name:
+            result.append((name, int(m.group(2))))
+    return result
+
+
 def parse_market_favorites(text: str):
     """解析「坊市查看装备/技能」回复中的收藏物品（⭐ 置顶行）→ [(名称, 有货, 价格)]
     有货行：⭐价格:600万 无上仙器 防具 [苦难行衣](...)

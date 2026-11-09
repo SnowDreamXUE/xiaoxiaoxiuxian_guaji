@@ -9,6 +9,7 @@ from .cooldown import CooldownMixin
 from .dual import DualMixin
 from .realm import RealmMixin
 from .market import MarketMixin
+from .herb import HerbMixin
 from .daily import DailyMixin
 from .custom import CustomCommandsMixin
 
@@ -22,6 +23,7 @@ class SnowLumaBot(
     DualMixin,
     RealmMixin,
     MarketMixin,
+    HerbMixin,
     DailyMixin,
     CustomCommandsMixin,
 ):
