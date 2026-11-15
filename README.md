@@ -2,16 +2,17 @@
 
 QQ 群聊游戏「小小修仙」的自动挂机机器人项目。
 
-项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 与 SnowLuma 两个版本曾共享同一套业务目标；NapCat 版因无头协议的官方风控风险已废弃，现由 SnowLuma 版独立维护。
+项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 与 SnowLuma 两个版本曾共享同一套业务目标；NapCat 版因无头协议的官方风控风险已废弃，现由 SnowLuma Web 版作为主维护版本（业务代码迁移自 SnowLuma 版）。
 
 ## 版本说明
 
 | 版本 | 适用环境 | 连接方式 | 说明 |
 |---|---|---|---|
-| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | **推荐**，主维护版本 |
+| [SnowLuma Web 版](snowluma-web/README.md) | 宝塔面板 / 云服务器 / 本地 | OneBot v11 正向 WebSocket | **推荐**，网页控制台 + MySQL 配置管理，主维护版本 |
+| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | 命令行经典版，功能一致，配置为本地 JSON |
 | [NapCat 版](napcat/README.md)（已废弃） | NapCat 所在主机或云服务器 | OneBot v11 正向 WebSocket | NapCat 使用无头协议，易被官方检测风控；已停止更新，仅作历史参考 |
 
-SnowLuma 是当前唯一维护的版本，包含全部主要挂机能力：签到、宗门丹药、宗门任务、悬赏令、秘境探索、双修、游历感悟、灵田收取、晚间查漏、验证码处理、坊市监控和药材自动上架，支持 `default_state`（长流程重启恢复并确认日常全部完成且当前空闲后，恢复为 `闭关` 或 `宗门闭关`）。NapCat 版因风控风险已废弃，不再同步新功能。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
+SnowLuma Web 是当前推荐的维护版本：机器人业务行为与 SnowLuma 版完全一致（签到、宗门丹药、宗门任务、悬赏令、秘境探索、双修、游历感悟、灵田收取、晚间查漏、验证码处理、坊市监控和药材自动上架，支持 `default_state` 重启恢复），在此之上增加了带账号登录的网页控制台、MySQL 5.7 配置管理、敏感信息加密、配置版本冲突保护和审计日志。SnowLuma 命令行版继续可用，配置为 `config/ex_*.json`。NapCat 版因风控风险已废弃，不再同步新功能。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
 
 ## 主要功能
 
@@ -29,38 +30,46 @@ SnowLuma 是当前唯一维护的版本，包含全部主要挂机能力：签�
 ```text
 xiuxian/
 ├── README.md                 # 项目总览和版本选择
+├── snowluma-web/             # SnowLuma Web 版（推荐）
+│   ├── README.md             # 安装、初始化、页面与权限说明
+│   ├── DEPLOY_BAOTA.md       # 宝塔面板部署教程
+│   ├── requirements.txt
+│   ├── migrations/           # MySQL 结构迁移脚本
+│   ├── run.py
+│   ├── templates/ static/
+│   └── app/                  # Web 控制台 + 机器人业务（bot/ 迁移自 snowluma）
 ├── napcat/                   # NapCat 版本（已废弃，仅历史参考）
 │   ├── README.md             # NapCat 部署、配置和故障排查
 │   ├── run.py
 │   ├── config.example.json
 │   ├── requirements.txt
 │   └── app/
-├── snowluma/                 # SnowLuma 版本
-│   ├── README.md             # SnowLuma/VMware 部署、配置和故障排查
-│   ├── run.py
-│   ├── config/               # 配置文件统一存放（ex_*.json 为模板）
-│   ├── requirements.txt
-│   └── app/
+└── snowluma/                 # SnowLuma 命令行版本
+    ├── README.md             # SnowLuma/VMware 部署、配置和故障排查
+    ├── run.py
+    ├── config/               # 配置文件统一存放（ex_*.json 为模板）
+    ├── requirements.txt
+    └── app/
 ```
 
-两个版本的代码结构保持相近：`config.py` 负责配置，`parsers.py` 负责消息解析，`bot.py` 负责业务流程，`main.py` 负责启动和调度；底层 WebSocket 客户端分别位于 `napcat.py` 和 `snowluma.py`。
+SnowLuma 与 NapCat 两个命令行版本的代码结构保持相近：`config.py` 负责配置，`parsers.py` 负责消息解析，`bot.py` 负责业务流程，`main.py` 负责启动和调度；底层 WebSocket 客户端分别位于 `napcat.py` 和 `snowluma.py`。SnowLuma Web 版在此基础上拆分为 `app/web/`（控制台）、`app/runtime/`（生命周期与调度）、`app/bot/`（业务 Mixin）和 `app/services/`（配置服务），配置存入 MySQL。
 
 ## 快速开始
 
-### NapCat 版（已废弃）
-
-> NapCat 使用无头协议，易被官方检测风控，本版本已停止更新。历史部署步骤如下，仅作参考。
+### SnowLuma Web 版（推荐）
 
 ```powershell
-cd napcat
+cd snowluma-web
 py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-Copy-Item config.example.json config.json
-# 编辑 config.json 后启动
-.venv\Scripts\python run.py
+Copy-Item .env.example .env
+# 编辑 .env，填写 MySQL 连接和 APP_SECRET_KEY
+.venv\Scripts\python -m app.cli migrate      # 建表（幂等）
+.venv\Scripts\python -m app.cli bootstrap    # 创建初始管理员
+.venv\Scripts\python run.py                  # 启动，浏览器访问 http://127.0.0.1:8800
 ```
 
-详细说明见 [napcat/README.md](napcat/README.md)。
+登录网页后在「连接配置」填写 WebSocket 地址、群号等，再到「运行控制」启动机器人。云服务器/宝塔面板部署见 [DEPLOY_BAOTA.md](snowluma-web/DEPLOY_BAOTA.md)，完整说明见 [snowluma-web/README.md](snowluma-web/README.md)。
 
 ### SnowLuma 版
 
@@ -77,13 +86,12 @@ Copy-Item config\ex_config.json config\config.json
 
 ## 配置和安全
 
-SnowLuma 版的配置统一存放在 `snowluma/config/` 文件夹，模板为 `ex_config.json`，复制后生成同目录的 `config.json`，再填写群号、挂机号、游戏机器人 QQ、管理员 QQ 和 WebSocket 地址；NapCat 版仍为目录下的 `config.example.json`。
-
-- `config.json` 可能包含群号、QQ 号和访问令牌，不要提交到 Git。
-- 项目 `.gitignore` 已忽略两个版本的 `config.json`、`.venv/`、日志和运行时缓存。
+- **SnowLuma Web 版**：部署配置在 `.env`（数据库连接、`APP_SECRET_KEY` 等，已忽略不提交）；业务配置（WebSocket 地址、群号、任务开关、双修名单、验证码 AI 等）存入 MySQL，登录网页控制台修改，access_token 和 AI key 加密存储、页面只显示脱敏值。
+- **SnowLuma 版**：配置统一存放在 `snowluma/config/` 文件夹，模板为 `ex_config.json`，复制后生成同目录的 `config.json`，再填写群号、挂机号、游戏机器人 QQ、管理员 QQ 和 WebSocket 地址；NapCat 版仍为目录下的 `config.example.json`。
+- 配置文件和 `.env` 可能包含群号、QQ 号和访问令牌，不要提交到 Git；项目 `.gitignore` 已忽略 `config.json`、`.env`、`.venv/`、日志和运行时缓存。
 - `access_token` 未配置时可以留空；服务端配置了 token 时，客户端必须填写相同 token。
-- `group_id` 和 `self_qq` 是运行必填项；`bot_qq`、`admin_qq` 建议填写，以减少误收消息并确保通知可达。
-- 两个版本不要共用虚拟环境或配置文件。
+- Web 版 `group_id` 和 `self_qq` 是启动机器人的必填项（缺省时网页会拒绝启动）；命令行版 `bot_qq`、`admin_qq` 建议填写，以减少误收消息并确保通知可达。
+- 各版本不要共用虚拟环境或配置；SnowLuma 与 SnowLuma Web 不要同时让同一 QQ 账号在线。
 
 ## 运行与日志
 
@@ -99,13 +107,21 @@ SnowLuma 版的配置统一存放在 `snowluma/config/` 文件夹，模板为 `e
 
 ## 开发和维护
 
+**SnowLuma Web 版**：
+
+- 业务配置字段与校验：`app/services/config_schema.py`。
+- 页面与权限：`app/web/routes_pages.py`、`app/web/deps.py`。
+- 机器人生命周期与调度：`app/runtime/runtime.py`；任务流程在 `app/bot/` 各 Mixin。
+- 消息解析：`app/parsers.py`；数据库结构变更在 `migrations/` 新增版本化 SQL。
+
+**命令行版本（SnowLuma / NapCat）**：
+
 - 新增或修改任务解析：编辑对应版本的 `app/parsers.py`。
 - 修改任务流程、验证码和坊市逻辑：编辑对应版本的 `app/bot.py`。
 - 修改定时任务：编辑对应版本的 `app/main.py`。
 - 修改 WebSocket 连接、重连、限速或 API 回执：编辑对应版本的底层客户端。
-- 修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。
 
-NapCat 与 SnowLuma 的具体部署差异请分别参考各自 README。
+修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。注意：业务行为应保持三个版本一致，改动解析或任务逻辑时优先改 SnowLuma Web 版，再同步到命令行版；NapCat 版已停止同步。
 
 ## 免责声明
 

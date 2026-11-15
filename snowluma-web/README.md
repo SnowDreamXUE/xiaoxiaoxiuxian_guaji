@@ -10,7 +10,8 @@
 
 ```text
 snowluma-web/
-├── DEVELOPMENT.md        # 开发规范与迁移记录
+├── README.md             # 安装、初始化、页面与权限说明
+├── DEPLOY_BAOTA.md       # 宝塔面板部署教程
 ├── requirements.txt
 ├── run.py                # 启动入口（python run.py）
 ├── migrations/001_init.sql
@@ -151,4 +152,3 @@ FLUSH PRIVILEGES;
 
 - 唯一迁移源是 `../snowluma/`；本目录可独立运行，不 import 旧版代码。
 - 旧版 `snowluma/` 保持原样、可按原命令启动；两版共用 OneBot 服务时注意不要同时在线同一账号。
-- 详细迁移矩阵与各阶段验证记录见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 12 节。
