@@ -21,4 +21,6 @@ if __name__ == "__main__":
         port=settings.web_port,
         proxy_headers=settings.trust_proxy_headers,
         forwarded_allow_ips="*" if settings.trust_proxy_headers else None,
+        # 不安装 uvicorn 默认终端 handler；Web 日志由 lifespan 统一写入 logs/web.log
+        log_config=None,
     )

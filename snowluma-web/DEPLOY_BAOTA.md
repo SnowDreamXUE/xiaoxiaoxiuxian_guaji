@@ -162,10 +162,15 @@ proxy_set_header X-Forwarded-Proto $scheme;
 | 改配置/名单/开关 | 网页直接改，**保存即生效，无需重启**（见下节热重载说明） |
 | 更新代码 | 覆盖代码文件 → 面板「重启」项目；重启为受控关闭，任务状态可恢复 |
 | 执行 migration | SSH：`cd /www/wwwroot/snowluma-web && .venv/bin/python -m app.cli migrate`（自动读 .env），然后重启项目 |
-| 看日志 | 面板项目日志（uvicorn 输出）+ `/www/wwwroot/snowluma-web/log/`（按日切割） |
+| 看日志 | bot 日志：终端/面板日志 + `log/` 目录；Web 日志：仅 `log/web/` 子目录（不进终端），均按日切割 |
 | 数据库备份 | 宝塔「数据库→备份」，建议每日自动备份 |
 | 开机自启 | Python 项目设置中开启（MySQL 也要设为开机自启，且先于项目启动） |
 | 忘记管理员密码 | `bootstrap --force` 追加新管理员，登录后停用旧号 |
+
+日志分两路，互不混放，均每日 0 点切割：
+
+- **bot 日志**：终端 + `log/` 目录（默认 `log/snowluma.log`，文件名可在任务配置页改），只含机器人业务内容，方便检索。
+- **Web 日志**：仅 `log/web/` 子目录（`log/web/web.log`，切割为 `日期_web.log`），不进终端——HTTP 访问（含 `/api/status` 轮询）、数据库、Web 应用日志都在这里。
 
 ### 什么情况需要重启项目
 

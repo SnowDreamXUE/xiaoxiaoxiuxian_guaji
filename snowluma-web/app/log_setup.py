@@ -87,3 +87,31 @@ def setup_logging(log_file: str, debug: bool = False, backup_days: int = 30):
     logger.addHandler(fh)
     logger.info("日志文件：%s（每日 0 点切割，保留 %d 天）", path, backup_days)
 
+
+# Web 层日志的归属 logger：uvicorn 访问/错误日志 + 应用内 snowluma.web
+WEB_LOGGERS = ("uvicorn", "uvicorn.access", "uvicorn.error", "snowluma.web")
+
+
+def setup_web_logging(log_file: str = "log/web/web.log", backup_days: int = 30):
+    """Web 层日志独立写入 log/web/（每日 0 点切割为 日期前缀_web.log），不进终端。
+
+    与 bot 日志（log/ 目录）完全分离，互不混放；终端只保留 bot 日志，
+    方便对 bot 本体日志做检索；uvicorn 访问日志（如 /api/status 轮询）
+    不再刷屏。重复调用幂等（先清空 handler 再挂载）。必须在 uvicorn
+    完成日志配置之后调用（lifespan 启动时满足），否则 handler 会被
+    dictConfig 覆盖。
+    """
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+    path = log_file if os.path.isabs(log_file) else os.path.join(PROJECT_ROOT, log_file)
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    fh = DailyPrefixRotatingHandler(path, backup_count=max(backup_days, 1))
+    fh.setFormatter(fmt)
+    for name in WEB_LOGGERS:
+        lg = logging.getLogger(name)
+        lg.handlers.clear()
+        lg.addHandler(fh)
+        lg.setLevel(logging.INFO)
+        lg.propagate = False
+

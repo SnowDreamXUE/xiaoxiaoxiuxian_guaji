@@ -81,6 +81,7 @@
 - DB-backed 会话：token 仅存 SHA-256 哈希、绝对 12h/闲置 2h 过期、登录轮换、登出/禁用即时撤销。
 - 全部写操作 CSRF 保护；admin/viewer 两级角色，viewer 只读。
 - access_token 与 AI api_key 加密存储、页面脱敏展示、审计不记录任何 secret 明文。
+- **日志分流**：bot 本体日志走终端 + `log/` 目录；Web 层日志（HTTP 访问、数据库、Web 应用）只写 `log/web/` 子目录不进终端，与 bot 日志不混放，bot 日志检索不受 `/api/status` 轮询刷屏干扰。
 
 ## 目录结构
 

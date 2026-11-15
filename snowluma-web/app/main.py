@@ -11,6 +11,7 @@ from starlette.staticfiles import StaticFiles
 
 from .auth.service import AuthService
 from .db.engine import check_and_migrate, create_db_engine, make_session_factory
+from .log_setup import setup_web_logging
 from .secrets import SecretBox
 from .services.config_service import ConfigService
 from .services.runtime_control import RuntimeControlService
@@ -29,6 +30,9 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # 在 uvicorn 完成 dictConfig 之后重定向 Web 层日志（幂等）：
+        # uvicorn 访问/错误日志 + snowluma.web → log/web/ 子目录，终端只留 bot 日志
+        setup_web_logging()
         engine = create_db_engine(settings)
         try:
             check_and_migrate(engine)
