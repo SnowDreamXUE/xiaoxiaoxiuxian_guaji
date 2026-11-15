@@ -27,7 +27,8 @@ CONNECTION_FIELDS = [
 TASK_FIELDS = [
     "default_state", "realm_type", "manual_secret_realm",
     "manual_secret_realm_notice", "master_qq", "daily_hour",
-    "market_monitor", "dual_cultivation", "dual_time", "send_interval",
+    "bot_auto_start", "market_monitor", "dual_cultivation", "dual_time",
+    "send_interval",
     "api_timeout", "reply_timeout", "captcha_ai_enabled",
     "reconnect_initial_seconds", "reconnect_max_seconds",
     "debug", "log_file", "log_backup_days",

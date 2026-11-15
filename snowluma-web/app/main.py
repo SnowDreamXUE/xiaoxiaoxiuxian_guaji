@@ -48,6 +48,14 @@ def create_app() -> FastAPI:
         app.state.control = RuntimeControlService(
             engine, app.state.session_factory, app.state.config)
         app.state.ip_login_failures = {}
+        # 按配置决定是否随 Web 服务自动启动机器人（重启/开机自启后无需手动操作）
+        try:
+            if app.state.control.load_bot_config().get("bot_auto_start"):
+                app.state.control.start_bot()
+                logger.info("已按配置自动启动机器人（bot_auto_start）")
+        except Exception as error:
+            # 启动失败不阻断 Web 服务；原因已记录，可到运行控制页手动启动
+            logger.error("自动启动机器人失败：%s", error)
         yield
         if app.state.control.runtime is not None:
             await app.state.control.stop_bot()
