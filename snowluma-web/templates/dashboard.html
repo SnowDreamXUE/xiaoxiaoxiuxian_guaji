@@ -1,0 +1,92 @@
+﻿{% extends "base.html" %}
+{% block title %}总览 - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>运行总览
+    {% if status.online %}
+    <span class="badge ok">在线</span>
+    {% elif status.stopped %}
+    <span class="badge muted">未运行</span>
+    {% else %}
+    <span class="badge err">离线</span>
+    {% endif %}
+    <span class="badge muted">配置版本 v{{ config_version }}</span>
+  </h2>
+  <div class="grid">
+    <div class="kv"><div class="k">登录号</div>
+      <div class="v">{{ status.self_qq or '—' }} {{ status.self_name }}</div></div>
+    <div class="kv"><div class="k">目标群</div>
+      <div class="v">{{ status.group_id or '—' }}</div></div>
+    <div class="kv"><div class="k">WebSocket</div>
+      <div class="v mono">{{ status.ws_url or '—' }}</div></div>
+    <div class="kv"><div class="k">验证码待处理</div>
+      <div class="v">{% if status.captcha_pending %}<span class="badge err">待处理</span>{% else %}<span class="badge ok">无</span>{% endif %}</div></div>
+    <div class="kv"><div class="k">秘域/秘境流程</div>
+      <div class="v">{% if status.secret_realm_active %}<span class="badge warn">进行中</span>{% else %}空闲{% endif %}</div></div>
+    <div class="kv"><div class="k">药材上架</div>
+      <div class="v">{% if status.herb_listing_active %}<span class="badge warn">执行中</span>{% else %}空闲{% endif %}</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>运行开关（运行值）</h2>
+  <div class="grid">
+    {% for key, label in [('market_monitor','坊市监控'),('dual_cultivation','双修'),('beichuangong','传功提醒')] %}
+    <div class="kv"><div class="k">{{ label }}</div>
+      <div class="v">
+        {% if status.runtime_switches.get(key) %}<span class="badge ok">已开启</span>
+        {% else %}<span class="badge muted">已关闭</span>{% endif %}
+      </div></div>
+    {% endfor %}
+  </div>
+  <p class="hint">下次启动默认值在「任务配置」页维护；运行开关可在「运行操作」页切换，与群内管理员指令等效。</p>
+</div>
+
+<div class="card">
+  <h2>手动操作执行状态</h2>
+  {% if status.operations %}
+  <table>
+    <tr><th>操作</th><th>状态</th></tr>
+    {% for name, state in status.operations.items() %}
+    <tr><td>{{ name }}</td><td>
+      {% if state == 'running' %}<span class="badge warn">执行中</span>
+      {% elif state == 'success' %}<span class="badge ok">成功</span>
+      {% elif state == 'failed' %}<span class="badge err">失败</span>
+      {% else %}<span class="badge muted">{{ state }}</span>{% endif %}
+    </td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="hint">暂无手动操作记录。</p>{% endif %}
+</div>
+
+{% if user.role == 'admin' %}
+<div class="card">
+  <h2>最近错误</h2>
+  {% if status.recent_errors %}
+  <table>
+    <tr><th style="width:130px">时间</th><th>消息</th></tr>
+    {% for e in status.recent_errors %}
+    <tr><td class="mono">{{ e.time }}</td><td class="mono">{{ e.message }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="hint">无最近错误。</p>{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>最近运行事件</h2>
+  <table>
+    <tr><th style="width:160px">时间</th><th style="width:90px">类型</th><th>摘要</th></tr>
+    {% for ev in events %}
+    <tr><td class="mono">{{ ev.created_at.strftime('%m-%d %H:%M:%S') }}</td>
+        <td>{{ ev.kind }}</td><td>{{ ev.summary }}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="hint">暂无事件。</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<script>
+setTimeout(() => location.reload(), 30000);
+</script>
+{% endblock %}

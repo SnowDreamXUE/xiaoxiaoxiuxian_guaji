@@ -1,0 +1,36 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SnowLuma Web{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% if user %}
+<nav class="nav">
+  <span class="brand">❄ SnowLuma Web</span>
+  <a href="/">总览</a>
+  {% if user.role == 'admin' %}
+  <a href="/settings/connection">连接配置</a>
+  <a href="/settings/tasks">任务配置</a>
+  <a href="/settings/lists">名单与验证码</a>
+  <a href="/operations">运行操作</a>
+  <a href="/users">用户管理</a>
+  <a href="/audit">审计</a>
+  {% endif %}
+  <span class="spacer"></span>
+  <span class="who">{{ user.username }}（{{ '管理员' if user.role == 'admin' else '访客' }}）</span>
+  <form class="inline" method="post" action="/logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf | default('') }}">
+    <a href="#" onclick="this.closest('form').submit(); return false;">退出</a>
+  </form>
+</nav>
+{% endif %}
+<div class="container">
+  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</div>
+</body>
+</html>

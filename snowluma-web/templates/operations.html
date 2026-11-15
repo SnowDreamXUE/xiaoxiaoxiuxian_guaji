@@ -1,0 +1,73 @@
+﻿{% extends "base.html" %}
+{% block title %}运行操作 - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>机器人生命周期
+    {% if status and status.online %}<span class="badge ok">运行中</span>
+    {% elif status and not status.stopped %}<span class="badge err">离线重连中</span>
+    {% else %}<span class="badge muted">未运行</span>{% endif %}
+  </h2>
+  <p class="hint">「启动机器人」会从数据库读取最新配置并连接 SnowLuma；「停止机器人」会取消全部后台任务并断开连接，可随时再次启动恢复。</p>
+  <form class="inline" method="post" action="/operations/start-bot">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn" type="submit" {% if status and status.online %}disabled{% endif %}>启动机器人</button>
+  </form>
+  <form class="inline" method="post" action="/operations/stop-bot">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn danger" type="submit" {% if not status or status.stopped %}disabled{% endif %}>停止机器人</button>
+  </form>
+  <form class="inline" method="post" action="/operations/reload-config">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn secondary" type="submit">重读并应用配置</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>任务操作</h2>
+  <p class="hint">同名任务执行中时再次触发会被拒绝（互斥），并记录审计。</p>
+  <table>
+    <tr><th>操作</th><th>说明</th><th style="width:110px">执行</th></tr>
+    <tr><td>运行每日流程</td><td>完整日常清单（签到/丹药/宗门任务/悬赏令等）</td>
+      <td><form class="inline" method="post" action="/operations/daily"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small" type="submit">执行</button></form></td></tr>
+    <tr><td>晚间查漏</td><td>按每日清单补漏</td>
+      <td><form class="inline" method="post" action="/operations/nightly"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small" type="submit">执行</button></form></td></tr>
+    <tr><td>秘境/秘域探索</td><td>按配置 realm_type 立即探索</td>
+      <td><form class="inline" method="post" action="/operations/explore"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small" type="submit">执行</button></form></td></tr>
+    <tr><td>药材上架</td><td>遍历药材背包按均价上架（执行中拒绝重复触发）</td>
+      <td><form class="inline" method="post" action="/operations/herb"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small" type="submit">执行</button></form></td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>运行开关（与群内管理员指令等效，不改变启动默认值）</h2>
+  <table>
+    <tr><th>开关</th><th>当前运行值</th><th style="width:170px">操作</th></tr>
+    {% for key, label, on_act, off_act in [
+      ('market_monitor','坊市监控','market-on','market-off'),
+      ('dual_cultivation','双修','dual-on','dual-off'),
+      ('beichuangong','传功提醒','beichuangong-on','beichuangong-off')] %}
+    <tr>
+      <td>{{ label }}</td>
+      <td>{% if status and status.runtime_switches.get(key) %}<span class="badge ok">已开启</span>
+          {% else %}<span class="badge muted">已关闭</span>{% endif %}</td>
+      <td>
+        <form class="inline" method="post" action="/operations/{{ on_act }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small" type="submit" {% if status and status.runtime_switches.get(key) %}disabled{% endif %}>开启</button></form>
+        <form class="inline" method="post" action="/operations/{{ off_act }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn small secondary" type="submit" {% if status and not status.runtime_switches.get(key) %}disabled{% endif %}>关闭</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if status and status.recent_errors %}
+<div class="card">
+  <h2>最近错误</h2>
+  <table>
+    <tr><th style="width:130px">时间</th><th>消息</th></tr>
+    {% for e in status.recent_errors %}
+    <tr><td class="mono">{{ e.time }}</td><td class="mono">{{ e.message }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

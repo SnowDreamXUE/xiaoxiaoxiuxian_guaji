@@ -1,0 +1,63 @@
+﻿{% extends "base.html" %}
+{% block title %}{{ title }} - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>{{ title }}</h2>
+  <p class="hint">带 * 为必填。修改会校验后整单保存；并发修改版本冲突时需刷新重试。</p>
+  <form method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {% for f in fields %}
+      {% set v = values.get(f.name) %}
+      {% if f.type == 'bool' %}
+      <div class="checkbox-row">
+        <input type="checkbox" id="f_{{ f.name }}" name="{{ f.name }}"
+               {% if v %}checked{% endif %} value="true">
+        <label for="f_{{ f.name }}"><b>{{ f.label }}</b>
+          <span class="desc">{{ f.desc }}（默认：{{ '开' if f.default else '关' }}）</span></label>
+      </div>
+      {% elif f.type == 'secret' %}
+      <label class="fld"><b>{{ f.label }}</b>
+        <input type="password" name="{{ f.name }}" placeholder="{% if is_connection_page and token_status and token_status.configured %}已配置（{{ token_status.masked }}），留空保持不变{% else %}留空保持不变{% endif %}" autocomplete="new-password">
+        <span class="desc">{{ f.desc }}。{% if is_connection_page and token_status and token_status.configured %}
+          当前已配置（{{ token_status.masked }}）。
+          <span class="checkbox-row"><input type="checkbox" name="access_token_clear" value="1" id="clear_token">
+          <label for="clear_token">清除已配置的令牌</label></span>
+        {% else %}当前未配置。{% endif %}</span>
+      </label>
+      {% elif f.type == 'enum' %}
+      <label class="fld"><b>{{ f.label }} *</b>
+        <select name="{{ f.name }}">
+          {% for c in f.choices %}
+          <option value="{{ c }}" {% if v == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+        <span class="desc">{{ f.desc }}（默认：{{ f.default }}）</span>
+      </label>
+      {% elif f.type == 'enum_nullable' %}
+      <label class="fld"><b>{{ f.label }}</b>
+        <select name="{{ f.name }}">
+          <option value="" {% if v is none %}selected{% endif %}>（空 = 不自动探索）</option>
+          {% for c in f.choices %}
+          <option value="{{ c }}" {% if v == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+        <span class="desc">{{ f.desc }}（默认：{{ f.default }}）</span>
+      </label>
+      {% elif f.type in ('int', 'float') %}
+      <label class="fld"><b>{{ f.label }}{% if f.required %} *{% endif %}</b>
+        <input class="short" type="number" step="{{ '1' if f.type == 'int' else '0.1' }}"
+               name="{{ f.name }}" value="{{ '' if v is none else v }}">
+        <span class="desc">{{ f.desc }}（默认：{{ f.default }}{% if f.min is defined %}，范围 {{ f.min }}–{{ f.max | default('∞') }}{% endif %}）</span>
+      </label>
+      {% else %}
+      <label class="fld"><b>{{ f.label }}{% if f.required %} *{% endif %}</b>
+        <input type="text" name="{{ f.name }}" value="{{ '' if v is none else v }}">
+        <span class="desc">{{ f.desc }}{% if not f.required %}（留空表示未配置）{% endif %}</span>
+      </label>
+      {% endif %}
+    {% endfor %}
+    <button class="btn" type="submit">保存</button>
+  </form>
+</div>
+{% endblock %}

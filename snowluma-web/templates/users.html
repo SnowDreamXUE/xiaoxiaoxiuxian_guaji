@@ -1,0 +1,74 @@
+﻿{% extends "base.html" %}
+{% block title %}用户管理 - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>账户列表</h2>
+  <table>
+    <tr><th>ID</th><th>用户名</th><th>角色</th><th>状态</th><th>最近登录</th>
+        <th style="width:340px">操作</th></tr>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.id }}</td>
+      <td>{{ u.username }}{% if u.must_change_password %} <span class="badge warn">首次登录未改密</span>{% endif %}</td>
+      <td>
+        <form class="inline" method="post" action="/users/{{ u.id }}/role">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <select name="role" style="max-width:110px">
+            <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>admin</option>
+            <option value="viewer" {% if u.role == 'viewer' %}selected{% endif %}>viewer</option>
+          </select>
+          <button class="btn small secondary" type="submit">更新角色</button>
+        </form>
+      </td>
+      <td>{% if u.is_active %}<span class="badge ok">启用</span>{% else %}<span class="badge err">禁用</span>{% endif %}</td>
+      <td class="mono">{% if u.last_login_at %}{{ u.last_login_at.strftime('%m-%d %H:%M') }}{% else %}从未{% endif %}</td>
+      <td>
+        {% if u.id != user.id %}
+        {% if u.is_active %}
+        <form class="inline" method="post" action="/users/{{ u.id }}/disable">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn small danger" type="submit"
+                  onclick="return confirm('禁用 {{ u.username }}？该用户全部会话将失效。')">禁用</button>
+        </form>
+        {% else %}
+        <form class="inline" method="post" action="/users/{{ u.id }}/enable">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn small" type="submit">启用</button>
+        </form>
+        {% endif %}
+        {% endif %}
+        <form class="inline" method="post" action="/users/{{ u.id }}/reset-password">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input class="short" type="text" name="new_password" placeholder="新临时密码（≥8位）" style="max-width:170px">
+          <button class="btn small secondary" type="submit"
+                  onclick="return confirm('重置 {{ u.username }} 的密码？其全部会话将被撤销。')">重置密码</button>
+        </form>
+        <form class="inline" method="post" action="/users/{{ u.id }}/revoke-sessions">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn small secondary" type="submit"
+                  onclick="return confirm('撤销 {{ u.username }} 的全部会话？')">撤销会话</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>创建账户</h2>
+  <p class="hint">新账户首次登录必须修改临时密码。禁止公开注册。</p>
+  <form method="post" action="/users/create">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label class="fld"><b>用户名</b>
+      <input type="text" name="new_username" required></label>
+    <label class="fld"><b>临时密码（≥8 位）</b>
+      <input type="text" name="new_password" required></label>
+    <label class="fld"><b>角色</b>
+      <select name="new_role" style="max-width:140px">
+        <option value="viewer">viewer（只读）</option>
+        <option value="admin">admin（管理员）</option>
+      </select></label>
+    <button class="btn" type="submit">创建</button>
+  </form>
+</div>
+{% endblock %}

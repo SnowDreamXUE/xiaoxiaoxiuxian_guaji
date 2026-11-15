@@ -1,0 +1,28 @@
+﻿{% extends "base.html" %}
+{% block title %}审计记录 - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>审计记录（最近 200 条）</h2>
+  <table>
+    <tr><th style="width:150px">时间</th><th style="width:110px">操作者</th>
+        <th style="width:170px">事件</th><th style="width:130px">目标</th>
+        <th style="width:80px">结果</th><th style="width:130px">来源 IP</th>
+        <th>详情</th></tr>
+    {% for log in logs %}
+    <tr>
+      <td class="mono">{{ log.created_at.strftime('%m-%d %H:%M:%S') }}</td>
+      <td>{{ log.actor }}</td>
+      <td>{{ log.event }}</td>
+      <td class="mono">{{ log.target or '' }}</td>
+      <td>{% if log.result == 'success' %}<span class="badge ok">{{ log.result }}</span>
+          {% elif log.result == 'failure' %}<span class="badge err">{{ log.result }}</span>
+          {% else %}<span class="badge muted">{{ log.result }}</span>{% endif %}</td>
+      <td class="mono">{{ log.source_ip or '' }}</td>
+      <td class="mono" style="font-size:12px; word-break:break-all">{{ log.detail or '' }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="hint">暂无记录。</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

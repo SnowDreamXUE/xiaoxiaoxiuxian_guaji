@@ -1,0 +1,110 @@
+﻿{% extends "base.html" %}
+{% block title %}名单与验证码 - SnowLuma Web{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>双修名单</h2>
+  <p class="hint">保持顺序执行；道号 + 剩余次数。整表保存（删除行 = 移除条目）。</p>
+  <form method="post" action="/settings/dual-partners">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <table>
+      <tr><th style="width:60px">顺序</th><th>道号</th><th style="width:140px">次数</th></tr>
+      {% for p in dual_partners %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><input type="text" name="dao_id" value="{{ p.dao_id }}" style="max-width:260px"></td>
+        <td><input class="short" type="number" name="count" value="{{ p.count }}" min="1"></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td>{{ dual_partners | length + 1 }}</td>
+        <td><input type="text" name="dao_id" placeholder="新道号" style="max-width:260px"></td>
+        <td><input class="short" type="number" name="count" placeholder="次数" min="1"></td>
+      </tr>
+    </table>
+    <button class="btn" type="submit">保存双修名单</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>自定义指令</h2>
+  <p class="hint">时间 24 小时制 HH:MM；次数为每日执行次数；间隔为两次发送间隔秒数。取消勾选「启用」= 保留但不执行。保存后热加载，无需重启。</p>
+  <form method="post" action="/settings/custom-commands">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <table>
+      <tr><th style="width:110px">时间</th><th>指令</th><th style="width:90px">次数</th>
+          <th style="width:90px">间隔(秒)</th><th style="width:70px">启用</th></tr>
+      {% for c in custom_commands %}
+      <tr>
+        <td><input class="short" type="text" name="time" value="{{ c.time }}"></td>
+        <td><input type="text" name="command" value="{{ c.command }}" style="max-width:360px"></td>
+        <td><input class="short" type="number" name="count" value="{{ c.count }}" min="1"></td>
+        <td><input class="short" type="number" name="interval" value="{{ c.interval }}" min="0"></td>
+        <td><input type="checkbox" name="enabled_idx" value="{{ loop.index0 }}"
+                   {% if c.enabled %}checked{% endif %}></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td><input class="short" type="text" name="time" placeholder="HH:MM"></td>
+        <td><input type="text" name="command" placeholder="新指令，如 /签到" style="max-width:360px"></td>
+        <td><input class="short" type="number" name="count" value="1" min="1"></td>
+        <td><input class="short" type="number" name="interval" value="0" min="0"></td>
+        <td><input type="checkbox" name="enabled_idx" value="{{ custom_commands | length }}" checked></td>
+      </tr>
+    </table>
+    <button class="btn" type="submit">保存自定义指令</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>验证码 AI</h2>
+  <form method="post" action="/settings/captcha-settings">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="checkbox-row">
+      <input type="checkbox" id="cap_enabled" name="enabled" value="true"
+             {% if captcha_settings.enabled %}checked{% endif %}>
+      <label for="cap_enabled"><b>验证码 AI 总开关</b></label>
+    </div>
+    <label class="fld"><b>识别超时（秒）</b>
+      <input class="short" type="number" name="timeout" value="{{ captcha_settings.timeout }}" min="5" max="600">
+    </label>
+    <label class="fld"><b>置信度阈值（0–1）</b>
+      <input class="short" type="text" name="confidence_threshold" value="{{ captcha_settings.confidence_threshold }}">
+      <span class="desc">多模型答案分歧时按置信度选取。</span>
+    </label>
+    <label class="fld"><b>按钮点击 action</b>
+      <input type="text" name="click_action" value="{{ captcha_settings.click_action }}" style="max-width:420px">
+    </label>
+    <button class="btn" type="submit">保存全局设置</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>验证码 AI Provider</h2>
+  <p class="hint">启用多个 provider 时并发识别交叉判定。API key 写入后仅显示脱敏尾部；留空 = 保留原 key。</p>
+  <form method="post" action="/settings/captcha-providers">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <table>
+      <tr><th>名称</th><th>API Key</th><th>Base URL</th><th>模型</th><th style="width:70px">启用</th></tr>
+      {% for p in captcha_providers %}
+      <tr>
+        <td><input class="medium" type="text" name="p_name" value="{{ p.name }}"></td>
+        <td><input class="medium" type="password" name="p_api_key" placeholder="已配置 {{ p.api_key_masked }}" autocomplete="new-password"></td>
+        <td><input type="text" name="p_base_url" value="{{ p.base_url }}" style="max-width:260px"></td>
+        <td><input type="text" name="p_model" value="{{ p.model }}" style="max-width:220px"></td>
+        <td><input type="checkbox" name="p_enabled_idx" value="{{ loop.index0 }}"
+                   {% if p.enabled %}checked{% endif %}></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td><input class="medium" type="text" name="p_name" placeholder="新 provider 名称"></td>
+        <td><input class="medium" type="password" name="p_api_key" placeholder="sk-..." autocomplete="new-password"></td>
+        <td><input type="text" name="p_base_url" placeholder="https://api.siliconflow.cn/v1" style="max-width:260px"></td>
+        <td><input type="text" name="p_model" placeholder="Qwen/Qwen3-VL-32B-Instruct" style="max-width:220px"></td>
+        <td><input type="checkbox" name="p_enabled_idx" value="{{ captcha_providers | length }}" checked></td>
+      </tr>
+    </table>
+    <button class="btn" type="submit">保存 Provider 配置</button>
+  </form>
+</div>
+{% endblock %}

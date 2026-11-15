@@ -1,0 +1,22 @@
+﻿{% extends "base.html" %}
+{% block title %}登录 - SnowLuma Web{% endblock %}
+{% block content %}
+<div class="login-wrap card">
+  <h2>❄ SnowLuma Web 登录</h2>
+  {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+  {% if must_change %}
+  <div class="hint">首次登录请先修改临时密码。</div>
+  {% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label class="fld"><b>用户名</b>
+      <input type="text" name="username" value="{{ username | default('') }}" required autofocus>
+    </label>
+    <label class="fld"><b>密码</b>
+      <input type="password" name="password" required>
+    </label>
+    <button class="btn" type="submit">登录</button>
+  </form>
+  <p class="hint">账户由管理员创建；公开注册已禁用。</p>
+</div>
+{% endblock %}
