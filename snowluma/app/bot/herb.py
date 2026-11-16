@@ -45,11 +45,15 @@ class HerbMixin:
         try:
             while True:
                 r = await self.cmd("药材背包")
-                herbs = [
-                    (name, qty)
-                    for name, qty in parse_herb_backpack(r)
-                    if name not in failed_names
-                ]
+                # 游戏回复可能重复整页药材列表，按名称去重，
+                # 避免同一药材在一轮内被上架两次（第二次必然数量不足）
+                seen = set()
+                herbs = []
+                for name, qty in parse_herb_backpack(r):
+                    if name in failed_names or name in seen:
+                        continue
+                    seen.add(name)
+                    herbs.append((name, qty))
                 if not herbs:
                     break
                 logger.info("药材背包当前页解析到 %d 种药材，开始逐个上架", len(herbs))
