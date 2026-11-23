@@ -5,7 +5,7 @@
 <div class="card">
   <h2>双修名单</h2>
   <p class="hint">保持顺序执行；道号 + 剩余次数。整表保存（删除行 = 移除条目）。</p>
-  <form method="post" action="/settings/dual-partners">
+  <form method="post" action="/settings/dual-partners" data-addrow>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <table>
       <tr><th style="width:60px">顺序</th><th>道号</th><th style="width:140px">次数</th></tr>
@@ -22,6 +22,7 @@
         <td><input class="short" type="number" name="count" placeholder="次数" min="1"></td>
       </tr>
     </table>
+    <button class="btn" type="button" data-add>增加一行</button>
     <button class="btn" type="submit">保存双修名单</button>
   </form>
 </div>
@@ -29,7 +30,7 @@
 <div class="card">
   <h2>自定义指令</h2>
   <p class="hint">时间 24 小时制 HH:MM；次数为每日执行次数；间隔为两次发送间隔秒数。取消勾选「启用」= 保留但不执行。保存后热加载，无需重启。</p>
-  <form method="post" action="/settings/custom-commands">
+  <form method="post" action="/settings/custom-commands" data-addrow>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <table>
       <tr><th style="width:110px">时间</th><th>指令</th><th style="width:90px">次数</th>
@@ -52,6 +53,7 @@
         <td><input type="checkbox" name="enabled_idx" value="{{ custom_commands | length }}" checked></td>
       </tr>
     </table>
+    <button class="btn" type="button" data-add>增加一行</button>
     <button class="btn" type="submit">保存自定义指令</button>
   </form>
 </div>
@@ -82,7 +84,7 @@
 <div class="card">
   <h2>验证码 AI Provider</h2>
   <p class="hint">启用多个 provider 时并发识别交叉判定。API key 写入后仅显示脱敏尾部；留空 = 保留原 key。</p>
-  <form method="post" action="/settings/captcha-providers">
+  <form method="post" action="/settings/captcha-providers" data-addrow>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <table>
       <tr><th>名称</th><th>API Key</th><th>Base URL</th><th>模型</th><th style="width:70px">启用</th></tr>
@@ -104,7 +106,33 @@
         <td><input type="checkbox" name="p_enabled_idx" value="{{ captcha_providers | length }}" checked></td>
       </tr>
     </table>
+    <button class="btn" type="button" data-add>增加一行</button>
     <button class="btn" type="submit">保存 Provider 配置</button>
   </form>
 </div>
+
+<script>
+/* 「增加一行」：克隆页面加载时未编辑的新行模板，追加到表格末尾，
+   无需先保存即可连续录入多行。启用复选框按行序重新编号，
+   与后端 getlist 顺序配对逻辑保持一致。 */
+document.querySelectorAll('form[data-addrow]').forEach(function (form) {
+  var table = form.querySelector('table');
+  var btn = form.querySelector('[data-add]');
+  if (!table || !btn) return;
+  var template = table.querySelector('tr:last-child').cloneNode(true);
+  btn.addEventListener('click', function () {
+    var row = template.cloneNode(true);
+    row.querySelectorAll('input[type=text], input[type=password]')
+      .forEach(function (inp) { inp.value = ''; });
+    table.appendChild(row);
+    Array.prototype.forEach.call(table.querySelectorAll('tr'), function (tr, idx) {
+      if (idx === 0) return;  // 表头
+      var cb = tr.querySelector('input[type=checkbox]');
+      if (cb) cb.value = String(idx - 1);
+      var td = tr.querySelector('td');
+      if (td && !td.querySelector('input')) td.textContent = String(idx);
+    });
+  });
+});
+</script>
 {% endblock %}

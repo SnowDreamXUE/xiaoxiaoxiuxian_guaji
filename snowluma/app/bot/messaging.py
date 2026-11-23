@@ -221,6 +221,9 @@ class MessagingMixin:
         if any(k in text for k in CAPTCHA_KEYS):
             captcha_pending = not self._captcha_cleared.is_set()
             self._captcha_cleared.clear()
+            # 验证码 10 分钟后即失效（点击只会返回「不需要验证」），
+            # 启动超时看门狗：人工一直未处理时自动放弃并恢复指令流程
+            self._arm_captcha_expiry()
             self.reply_q.put_nowait(text)
             if captcha_pending:
                 logger.warning("验证码首次自动验证失败，收到第二次验证码，转人工处理")
@@ -232,9 +235,7 @@ class MessagingMixin:
         # 验证码通过后只解除暂停；原指令流程继续等待实际回复
         if (not self._captcha_cleared.is_set()
                 and "奖励" in text and "灵石" in text):
-            self._captcha_until = 0.0
-            self._last_captcha_notify = None
-            self._captcha_cleared.set()
+            self._clear_captcha_state()
             logger.info("验证码已人工通过（%s），继续等待原指令回复", text.strip()[:40])
             return
         # 验证码校验失败：等待 60 秒后解除拦截，让原指令流程继续等待回复；
@@ -359,9 +360,13 @@ class MessagingMixin:
                 text, f"AI点击异常：{str(error)[:80]}")
 
     async def _notify_captcha(self, text: str, reason: str):
-        """表情验证码：@管理员人工处理并注明提醒原因；10 分钟内不重复通知，但持续拦截指令"""
+        """表情验证码：@管理员人工处理并注明提醒原因；10 分钟内不重复通知，但持续拦截指令。
+
+        人工超过 10 分钟未处理时验证码已失效，看门狗会自动放弃并恢复流程。
+        """
         now = asyncio.get_event_loop().time()
         self._captcha_until = now + CAPTCHA_BLOCK_SECONDS
+        self._arm_captcha_expiry()
         if self._last_captcha_notify is not None and now < self._last_captcha_notify + CAPTCHA_BLOCK_SECONDS:
             logger.warning("验证码仍未人工处理（%s）：%s", reason, text[:60].replace("\n", " "))
             return
@@ -377,10 +382,44 @@ class MessagingMixin:
             f"提醒原因：{reason}\n"
             "请尽快人工使用挂机号点击图中表情对应的按钮完成验证"))
 
-    async def _resume_after_captcha_failure(self):
-        """验证码校验失败：等待后解除拦截并复位通知去重，让原流程继续。"""
-        await asyncio.sleep(CAPTCHA_FAIL_RESUME_SECONDS)
+    def _arm_captcha_expiry(self):
+        """启动（或重启）验证码人工处理超时看门狗。"""
+        self._cancel_captcha_expiry()
+        self._captcha_expire_task = self._spawn(self._expire_pending_captcha())
+
+    def _cancel_captcha_expiry(self):
+        task = self._captcha_expire_task
+        if task is not None and not task.done():
+            task.cancel()
+        self._captcha_expire_task = None
+
+    def _clear_captcha_state(self):
+        """解除验证码拦截：停止看门狗并复位状态，让原指令流程继续。"""
+        self._cancel_captcha_expiry()
         self._captcha_until = 0.0
         self._last_captcha_notify = None
         self._captcha_cleared.set()
+
+    async def _expire_pending_captcha(self):
+        """验证码等待人工超过 10 分钟：自动放弃并解除拦截。
+
+        等待期间原指令一直被暂停；超时后验证码已失效（点击只会返回
+        「不需要验证」），解除拦截后由 cmd/cmd_raw 的重发机制恢复流程。
+        """
+        try:
+            await asyncio.sleep(CAPTCHA_BLOCK_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        if self._captcha_cleared.is_set():
+            return
+        logger.warning(
+            "验证码等待人工超过 %d 分钟仍未处理，已自动放弃；原指令将重发以恢复流程",
+            CAPTCHA_BLOCK_SECONDS // 60,
+        )
+        self._clear_captcha_state()
+
+    async def _resume_after_captcha_failure(self):
+        """验证码校验失败：等待后解除拦截并复位通知去重，让原流程继续。"""
+        await asyncio.sleep(CAPTCHA_FAIL_RESUME_SECONDS)
+        self._clear_captcha_state()
         logger.info("验证码校验失败恢复完成，继续原指令流程")

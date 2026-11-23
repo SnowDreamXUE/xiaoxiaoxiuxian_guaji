@@ -44,6 +44,8 @@ class BaseMixin:
         self._captcha_cleared.set()
         self._captcha_ai = CaptchaAI(cfg)
         self._captcha_solve_lock = asyncio.Lock()
+        # 验证码人工处理超时看门狗：超过 10 分钟自动放弃并恢复流程
+        self._captcha_expire_task = None
         # 坊市监控：收藏物品名 → 连续有货轮次（第 1、3、5…轮提醒，第 2、4…轮不提醒）
         self._market_consecutive: dict = {}
         self._market_monitor_task = None
