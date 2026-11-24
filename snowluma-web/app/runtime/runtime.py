@@ -28,6 +28,7 @@ HOT_RELOAD_FIELDS = (
     "reply_timeout", "captcha_ai_enabled", "captcha_click_action",
     "reconnect_initial_seconds", "reconnect_max_seconds",
     "market_monitor", "admin_qq", "bot_qq", "captcha_notify_mode",
+    "auto_gift_enabled",
 )
 CONNECTION_FIELDS = ("ws_url", "access_token", "group_id", "self_qq")
 
@@ -215,6 +216,10 @@ class BotRuntime:
         self.cfg.update({k: v for k, v in new_cfg.items()})
         self.bot.update_injected_config(new_cfg)
         self.bot._captcha_ai = type(self.bot._captcha_ai)(self.cfg)
+        # debug 开关热生效：直接调整日志级别，无需重启
+        if "debug" in changed:
+            logging.getLogger("snowluma").setLevel(
+                logging.DEBUG if self.cfg.get("debug") else logging.INFO)
         result = {"hot_applied": [f for f in changed
                                   if f in HOT_RELOAD_FIELDS],
                   "connection_restart": connection_changed,

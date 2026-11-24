@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from ..captcha import CaptchaError, extract_challenge
 from ..parsers import (
@@ -24,6 +25,17 @@ DOMAIN_PANEL_MAX_AGE_SECONDS = 120
 # 手动触发提示保留时长，仅用于接管反馈时 @ 触发者
 DOMAIN_TRIGGER_HINT_SECONDS = 60
 DOMAIN_TRIGGER_TEXT = "探索秘域"
+# 自动赠送灵石：名单玩家 @挂机号 发送「接收码」时自动向其赠送满上限灵石
+GIFT_TRIGGER_TEXT = "接收码"
+GIFT_CODE_TTL_SECONDS = 600       # 接收码缓存有效期
+GIFT_PENDING_SECONDS = 60         # 等待小小回复接收码的时间窗口
+GIFT_STAGE_TIMEOUT_SECONDS = 120  # 等待确认面板/结算回执的最长时间
+GIFT_CODE_RE = re.compile(
+    r"您的接收码为：([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+# 满上限数量藏在 markdown 按钮指令中（URL 编码后的「赠送灵石」）
+GIFT_AMOUNT_RE = re.compile(
+    r"command=%E8%B5%A0%E9%80%81%E7%81%B5%E7%9F%B3([0-9a-f-]+)%20(\d+)")
+GIFT_AMOUNT_FALLBACK_RE = re.compile(r"今日您还可收\s*([\d.]+)\s*万灵石")
 
 logger = logging.getLogger("snowluma")
 
@@ -59,6 +71,10 @@ class MessagingMixin:
             at_me = text.startswith(f"@{self.cfg['self_name']}")
 
         user_id = data.get("user_id", 0)
+        # 灵石赠送相关消息（接收码回复/确认面板/结算回执）优先识别；
+        # 命中即消费，避免污染回复队列。接收码回复不消费（@玩家，本就会被忽略）
+        if self._handle_gift_events(text, user_id, data):
+            return
         self._remember_domain_trigger(text, user_id, data)
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
@@ -193,6 +209,9 @@ class MessagingMixin:
             logger.debug("非@我消息（user=%s），忽略", user_id)
             return
         if await self._handle_admin_command(text, user_id):
+            return
+        # 名单玩家 @挂机号 发送「接收码」：安排自动赠送灵石
+        if self._maybe_trigger_auto_gift(text, user_id):
             return
         bot_qq = self.cfg.get("bot_qq")
         if bot_qq and str(user_id) != str(bot_qq):
@@ -423,3 +442,177 @@ class MessagingMixin:
         await asyncio.sleep(CAPTCHA_FAIL_RESUME_SECONDS)
         self._clear_captcha_state()
         logger.info("验证码校验失败恢复完成，继续原指令流程")
+
+    # ---- 自动赠送灵石 ----
+
+    @staticmethod
+    def _gift_at_targets(raw: dict) -> list:
+        """提取消息 at 段的 QQ 号列表（兼容段列表与 CQ 码字符串两种形态）。"""
+        message = raw.get("message")
+        if isinstance(message, list):
+            targets = []
+            for segment in message:
+                if isinstance(segment, dict) and segment.get("type") == "at":
+                    qq = (segment.get("data") or {}).get("qq")
+                    if qq not in (None, ""):
+                        targets.append(str(qq))
+            return targets
+        if isinstance(message, str):
+            return re.findall(r"\[CQ:at,qq=(\d+)", message)
+        return []
+
+    def _gift_confirm_button(self, raw: dict):
+        """在面板按钮中查找「确认」按钮，找不到返回 None。"""
+        for button in self._flat_buttons(raw):
+            if str(button.get("label", "")).strip() == "确认":
+                return button
+        return None
+
+    def _handle_gift_events(self, text: str, user_id, raw: dict) -> bool:
+        """在通用路由前识别小小与灵石赠送相关的消息。
+
+        返回 True 表示消息已消费，不再进入 _on_group_message，
+        避免确认面板/结算回执污染指令回复队列。
+        """
+        bot_qq = self.cfg.get("bot_qq")
+        if not bot_qq or str(user_id) != str(bot_qq):
+            return False
+        # 接收码回复：小小自动回应任何包含「接收码」的群消息，
+        # @ 某玩家并展示其接收码与今日可收灵石上限。无论开关与否都缓存，
+        # 名单玩家稍后发送「接收码」时可直接使用新鲜缓存
+        match = GIFT_CODE_RE.search(text)
+        if match:
+            code_uuid = match.group(1)
+            amount = None
+            amount_match = GIFT_AMOUNT_RE.search(text)
+            if amount_match:
+                code_uuid = amount_match.group(1)
+                amount = int(amount_match.group(2))
+            else:
+                fallback = GIFT_AMOUNT_FALLBACK_RE.search(text)
+                if fallback:
+                    amount = int(float(fallback.group(1)) * 10000)
+            self_qq = self.cfg.get("self_qq")
+            targets = [t for t in self._gift_at_targets(raw) if t != str(self_qq)]
+            target = targets[0] if targets else ""
+            if not target and len(self._gift_pending) == 1:
+                target = next(iter(self._gift_pending))
+            if target:
+                self._gift_codes[target] = (
+                    code_uuid, amount, time.time() + GIFT_CODE_TTL_SECONDS)
+                logger.debug("缓存接收码：player=%s amount=%s", target, amount)
+                expiry = self._gift_pending.pop(target, None)
+                if expiry is not None:
+                    if expiry < time.time():
+                        logger.info("玩家 %s 的赠送请求已超时，忽略本次接收码", target)
+                    elif not amount:
+                        logger.error("接收码回复未解析到可赠送数量，放弃赠送：%s",
+                                     text[:80].replace("\n", " "))
+                    else:
+                        self._spawn(self._run_auto_gift(target, code_uuid, amount))
+            return False
+        active = self._gift_active
+        if active is None:
+            return False
+        # 玩家在面板上点了「拒绝」：小小 @玩家 提示成功拒绝，赠送终止
+        if "成功拒绝" in text:
+            active["reject"].set()
+            return False
+        # 玩家确认面板（等待玩家操作）：无需处理，吞掉避免污染回复队列
+        if "请确认是否要接受" in text:
+            return True
+        # 玩家已确认：小小 @挂机号 请求最终确认（带「确认」按钮的面板）
+        if "请确认是否要赠送" in text:
+            if self._gift_confirm_button(raw) is None:
+                logger.warning("赠送确认面板未解析到「确认」按钮，忽略：%s",
+                               text[:80].replace("\n", " "))
+                return False
+            active["raw"] = raw
+            active["confirm"].set()
+            return True
+        # 赠送结算回执
+        if "共赠送" in text:
+            active["settle"] = text
+            active["done"].set()
+            return True
+        return False
+
+    def _maybe_trigger_auto_gift(self, text: str, user_id) -> bool:
+        """名单玩家 @挂机号 发送「接收码」时安排自动赠送；命中返回 True。"""
+        if text.strip() != GIFT_TRIGGER_TEXT:
+            return False
+        player = str(user_id)
+        whitelist = [str(q) for q in (self.cfg.get("auto_gift_whitelist") or [])]
+        if not self.cfg.get("auto_gift_enabled"):
+            if player in whitelist:
+                logger.info("玩家 %s 请求赠送灵石，但自动赠送开关未开启（系统设置页）", player)
+            return False
+        if player not in whitelist:
+            logger.info("玩家 %s 请求接收码赠送但不在自动赠送名单中，忽略", player)
+            return True
+        if self._gift_active is not None:
+            logger.info("已有灵石赠送流程进行中，忽略 %s 的请求", player)
+            return True
+        cached = self._gift_codes.get(player)
+        now = time.time()
+        if cached and cached[2] > now and cached[1]:
+            self._spawn(self._run_auto_gift(player, cached[0], cached[1]))
+            return True
+        # 暂无缓存的接收码：等待小小对这条「接收码」消息的自动回复
+        self._gift_pending[player] = now + GIFT_PENDING_SECONDS
+        logger.info("玩家 %s 请求赠送灵石，等待接收码回复（%d 秒内有效）",
+                    player, GIFT_PENDING_SECONDS)
+        return True
+
+    async def _run_auto_gift(self, player: str, code_uuid: str, amount: int):
+        """自动赠送灵石：发指令 → 等玩家确认 → 点击确认 → 等结算回执。"""
+        if self._gift_active is not None:
+            logger.warning("赠送流程已在进行中，跳过 %s 的赠送", player)
+            return
+        state = {
+            "user_id": player,
+            "reject": asyncio.Event(),
+            "confirm": asyncio.Event(),
+            "done": asyncio.Event(),
+            "raw": None,
+            "settle": "",
+        }
+        self._gift_active = state
+        try:
+            logger.info("开始自动赠送灵石：player=%s 数量=%s 接收码=%s",
+                        player, amount, code_uuid)
+            # 验证码待处理期间不发送，避免触发更多验证
+            if not self._captcha_cleared.is_set():
+                await asyncio.wait_for(
+                    self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
+            # 等待 2 秒再发送，避免游戏 bot 还未处理完接收码消息
+            await asyncio.sleep(2)
+            async with self.op_lock:
+                await self.client.send_group(f"赠送灵石{code_uuid} {amount}")
+            # 玩家先在其面板点「确认」，小小随后才发来 @挂机号 的赠送确认面板
+            try:
+                await asyncio.wait_for(
+                    state["confirm"].wait(), GIFT_STAGE_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                logger.warning("赠送确认面板等待超时（玩家 %s 未确认？），放弃赠送", player)
+                return
+            if state["reject"].is_set():
+                logger.info("玩家 %s 已拒绝赠送，流程终止", player)
+                return
+            await self._click_inline_button(
+                state["raw"], self._gift_confirm_button(state["raw"]))
+            logger.info("已点击赠送确认按钮，等待结算回执")
+            try:
+                await asyncio.wait_for(
+                    state["done"].wait(), GIFT_STAGE_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                logger.warning("赠送结算回执等待超时，请人工核对灵石是否到账")
+                return
+            logger.info("灵石赠送完成：player=%s 数量=%s", player, amount)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.error("自动赠送灵石失败（player=%s）：%s", player, e)
+        finally:
+            if self._gift_active is state:
+                self._gift_active = None

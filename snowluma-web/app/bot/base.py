@@ -60,6 +60,11 @@ class BaseMixin:
         self._dual_partners = list(cfg.get("_dual_partners") or [])
         self._custom_entries = list(cfg.get("_custom_commands") or [])
         self._custom_wake = asyncio.Event()
+        # 自动赠送灵石：接收码缓存 {qq: (uuid, amount, expires_at)}、
+        # 待处理请求 {qq: expires_at}、进行中的赠送流程状态
+        self._gift_codes: dict = {}
+        self._gift_pending: dict = {}
+        self._gift_active: dict = None
 
     # ---------- 配置服务注入 ----------
 

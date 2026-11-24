@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..auth.service import AuthService
 from ..models.orm import (
     BotSetting, BotSettingValue, CaptchaAiProvider, CaptchaAiSetting,
-    CustomCommand, DualPartner,
+    CustomCommand, DualPartner, GiftWhitelist,
 )
 from ..secrets import SecretBox
 from ..tz import naive_now
@@ -239,6 +239,29 @@ class ConfigService:
         self.auth.audit(db, actor, "config.save", "custom_commands",
                         "success", {"count": len(clean)})
 
+    # ---------- 自动赠送灵石名单 ----------
+
+    def list_gift_whitelist(self, db: Session) -> list[str]:
+        rows = db.scalars(select(GiftWhitelist).order_by(GiftWhitelist.sort_order))
+        return [r.qq for r in rows]
+
+    def save_gift_whitelist(self, db: Session, qqs: list[str],
+                            actor: str) -> None:
+        """整表替换：qqs 为 QQ 号字符串列表，保持输入顺序。"""
+        clean = []
+        for idx, qq in enumerate(qqs, 1):
+            text = str(qq or "").strip()
+            if not text:
+                continue
+            if not text.isdigit() or len(text) > 16:
+                raise ConfigError(f"自动赠送名单第 {idx} 项必须是 QQ 号数字")
+            clean.append(text)
+        db.query(GiftWhitelist).delete()
+        for order, qq in enumerate(clean):
+            db.add(GiftWhitelist(sort_order=order, qq=qq))
+        self.auth.audit(db, actor, "config.save", "gift_whitelist",
+                        "success", {"count": len(clean)})
+
     # ---------- 验证码 AI ----------
 
     def get_captcha_settings(self, db: Session) -> CaptchaAiSetting:
@@ -367,6 +390,10 @@ def build_runtime_cfg(db: Session, values: dict, secret_box: SecretBox) -> dict:
         for r in db.scalars(select(DualPartner)
                             .order_by(DualPartner.sort_order))
     ]
+    gift_whitelist = [
+        r.qq for r in db.scalars(select(GiftWhitelist)
+                                 .order_by(GiftWhitelist.sort_order))
+    ]
     custom_commands = [
         {"time": r.time, "command": r.command, "count": r.count,
          "interval": r.interval}
@@ -383,4 +410,5 @@ def build_runtime_cfg(db: Session, values: dict, secret_box: SecretBox) -> dict:
         captcha_setting.click_action or values.get("captcha_click_action"))
     cfg["_dual_partners"] = dual_partners
     cfg["_custom_commands"] = custom_commands
+    cfg["auto_gift_whitelist"] = gift_whitelist
     return cfg

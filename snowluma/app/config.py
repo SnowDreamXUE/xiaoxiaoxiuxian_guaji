@@ -81,6 +81,17 @@ def load_config() -> dict:
         print("config.json 的 dual_time 必须是 HH:MM 格式，例如 07:30")
         sys.exit(1)
     cfg["dual_time"] = dual_time
+    # 自动赠送灵石：名单玩家 @挂机号 发送「接收码」时自动赠送满上限灵石
+    cfg.setdefault("auto_gift_enabled", False)
+    if not isinstance(cfg["auto_gift_enabled"], bool):
+        print("config.json 的 auto_gift_enabled 只能是 true 或 false")
+        sys.exit(1)
+    raw_gift_whitelist = cfg.get("auto_gift_whitelist", [])
+    if not isinstance(raw_gift_whitelist, list) or not all(
+            str(q).strip().isdigit() for q in raw_gift_whitelist):
+        print("config.json 的 auto_gift_whitelist 必须是 QQ 号数组")
+        sys.exit(1)
+    cfg["auto_gift_whitelist"] = [str(q).strip() for q in raw_gift_whitelist]
     cfg.setdefault("reconnect_initial_seconds", 5)
     cfg.setdefault("reconnect_max_seconds", 60)
     cfg.setdefault("send_interval", 2.0)

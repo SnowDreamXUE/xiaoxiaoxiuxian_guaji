@@ -28,6 +28,7 @@ TASK_FIELDS = [
     "default_state", "realm_type", "manual_secret_realm",
     "manual_secret_realm_notice", "master_qq", "daily_hour",
     "bot_auto_start", "market_monitor", "dual_cultivation", "dual_time",
+    "auto_gift_enabled",
     "send_interval",
     "api_timeout", "reply_timeout", "captcha_ai_enabled",
     "reconnect_initial_seconds", "reconnect_max_seconds",
@@ -209,6 +210,7 @@ def lists_page(request: Request, db: Session = Depends(get_db),
         request, "lists.html", _page_ctx(
             request, user,
             dual_partners=config.list_dual_partners(db),
+            gift_whitelist=config.list_gift_whitelist(db),
             custom_commands=config.list_custom_commands(db),
             captcha_providers=config.list_captcha_providers(db),
             captcha_settings=config.get_captcha_settings(db),
@@ -235,6 +237,25 @@ async def dual_partners_save(request: Request,
         return _redirect("/settings/lists", err=str(error))
     applied = _apply_lists(request, user)
     return _redirect("/settings/lists", msg=f"双修名单已保存（{len(items)} 项）{applied}")
+
+
+@router.post("/settings/gift-whitelist")
+async def gift_whitelist_save(request: Request,
+                              db: Session = Depends(get_db),
+                              user=Depends(require_admin),
+                              _c=Depends(verify_csrf_admin_csrf)):
+    form = request.state.form
+    qqs = [str(x) for x in form.getlist("gift_qq") if str(x).strip()]
+    try:
+        request.app.state.config.save_gift_whitelist(db, qqs, user.username)
+        db.commit()
+    except ConfigError as error:
+        db.rollback()
+        return _redirect("/settings/lists", err=str(error))
+    applied = _apply_lists(request, user)
+    count = len([q for q in qqs if q.isdigit()])
+    return _redirect("/settings/lists",
+                     msg=f"自动赠送灵石名单已保存（{count} 项）{applied}")
 
 
 @router.post("/settings/custom-commands")

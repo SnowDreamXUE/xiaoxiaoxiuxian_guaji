@@ -56,6 +56,11 @@ class BaseMixin:
         self._dual_cultivation_enabled = bool(cfg.get("dual_cultivation"))
         # 药材自动上架：管理员「/药材」触发，运行中防止重复触发
         self._herb_listing_active = False
+        # 自动赠送灵石：接收码缓存 {qq: (uuid, amount, expires_at)}、
+        # 待处理请求 {qq: expires_at}、进行中的赠送流程状态
+        self._gift_codes: dict = {}
+        self._gift_pending: dict = {}
+        self._gift_active: dict = None
 
     def _spawn(self, coro):
         """启动后台任务并防止被垃圾回收"""

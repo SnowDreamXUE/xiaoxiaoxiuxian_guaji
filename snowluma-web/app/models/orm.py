@@ -90,6 +90,20 @@ class DualPartner(Base):
         DateTime(3), server_default=func.now(3), onupdate=func.now(3))
 
 
+class GiftWhitelist(Base):
+    """自动赠送灵石名单（名单玩家 @挂机号 发送「接收码」触发）。"""
+    __tablename__ = "gift_whitelist"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True,
+                                    autoincrement=True)
+    sort_order: Mapped[int] = mapped_column(Integer, unique=True)
+    qq: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(3), server_default=func.now(3))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(3), server_default=func.now(3), onupdate=func.now(3))
+
+
 class CustomCommand(Base):
     __tablename__ = "custom_commands"
 

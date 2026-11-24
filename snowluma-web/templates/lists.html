@@ -28,6 +28,29 @@
 </div>
 
 <div class="card">
+  <h2>自动赠送灵石名单</h2>
+  <p class="hint">名单玩家在群里 @挂机号 发送「接收码」时，自动向其赠送满上限灵石（总开关在「系统设置」页的「自动赠送灵石」）。整表保存（删除行 = 移除条目）。保存后热加载，无需重启。</p>
+  <form method="post" action="/settings/gift-whitelist" data-addrow>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <table>
+      <tr><th style="width:60px">顺序</th><th>QQ 号</th></tr>
+      {% for qq in gift_whitelist %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><input type="text" name="gift_qq" value="{{ qq }}" style="max-width:260px"></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td>{{ gift_whitelist | length + 1 }}</td>
+        <td><input type="text" name="gift_qq" placeholder="新 QQ 号" style="max-width:260px"></td>
+      </tr>
+    </table>
+    <button class="btn" type="button" data-add>增加一行</button>
+    <button class="btn" type="submit">保存赠送名单</button>
+  </form>
+</div>
+
+<div class="card">
   <h2>自定义指令</h2>
   <p class="hint">时间 24 小时制 HH:MM；次数为每日执行次数；间隔为两次发送间隔秒数。取消勾选「启用」= 保留但不执行。保存后热加载，无需重启。</p>
   <form method="post" action="/settings/custom-commands" data-addrow>
