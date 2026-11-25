@@ -518,6 +518,10 @@ class MessagingMixin:
         if "成功拒绝" in text:
             active["reject"].set()
             return False
+        # 接收码无效（旧码被新请求作废等）：提前终止等待
+        if "请输入有效的接收码" in text:
+            active["invalid"].set()
+            return True
         # 玩家确认面板（等待玩家操作）：无需处理，吞掉避免污染回复队列
         if "请确认是否要接受" in text:
             return True
@@ -572,6 +576,7 @@ class MessagingMixin:
         state = {
             "user_id": player,
             "reject": asyncio.Event(),
+            "invalid": asyncio.Event(),
             "confirm": asyncio.Event(),
             "done": asyncio.Event(),
             "raw": None,
@@ -585,15 +590,41 @@ class MessagingMixin:
             if not self._captcha_cleared.is_set():
                 await asyncio.wait_for(
                     self._captcha_cleared.wait(), CAPTCHA_BLOCK_SECONDS)
-            # 等待 2 秒再发送，避免游戏 bot 还未处理完接收码消息
-            await asyncio.sleep(2)
+            # 小小对每次「接收码」请求都会生成新码并使旧码失效：
+            # 最多等 4 秒取本次请求之后缓存的新码，避免发出已被作废的旧码
+            flow_started_at = time.time()
+            latest = None
+            while time.time() - flow_started_at < 4:
+                latest = self._gift_codes.get(player)
+                if (latest and latest[2] > time.time()
+                        and latest[2] - GIFT_CODE_TTL_SECONDS >= flow_started_at):
+                    break
+                await asyncio.sleep(0.5)
+            if latest and latest[2] > time.time() and latest[1] \
+                    and latest[0] != code_uuid:
+                logger.info("接收码已更新，改用最新接收码：%s", latest[0])
+                code_uuid, amount = latest
+            # 保证自流程开始至少 2 秒后再发送，避免游戏 bot 未处理完消息
+            elapsed = time.time() - flow_started_at
+            if elapsed < 2:
+                await asyncio.sleep(2 - elapsed)
             async with self.op_lock:
                 await self.client.send_group(f"赠送灵石{code_uuid} {amount}")
-            # 玩家先在其面板点「确认」，小小随后才发来 @挂机号 的赠送确认面板
-            try:
-                await asyncio.wait_for(
-                    state["confirm"].wait(), GIFT_STAGE_TIMEOUT_SECONDS)
-            except asyncio.TimeoutError:
+            # 玩家先在其面板点「确认」，小小随后才发来 @挂机号 的赠送确认面板；
+            # 小小提示接收码无效（旧码被作废）时提前终止，让玩家可以立即重试
+            confirm_wait = asyncio.ensure_future(state["confirm"].wait())
+            invalid_wait = asyncio.ensure_future(state["invalid"].wait())
+            done, _ = await asyncio.wait(
+                {confirm_wait, invalid_wait},
+                timeout=GIFT_STAGE_TIMEOUT_SECONDS,
+                return_when=asyncio.FIRST_COMPLETED)
+            for fut in (confirm_wait, invalid_wait):
+                if fut not in done:
+                    fut.cancel()
+            if invalid_wait in done:
+                logger.warning("小小提示接收码无效（可能已被新请求作废），本次赠送终止")
+                return
+            if confirm_wait not in done:
                 logger.warning("赠送确认面板等待超时（玩家 %s 未确认？），放弃赠送", player)
                 return
             if state["reject"].is_set():
