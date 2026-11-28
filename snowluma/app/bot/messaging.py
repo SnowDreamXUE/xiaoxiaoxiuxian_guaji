@@ -603,7 +603,7 @@ class MessagingMixin:
             if latest and latest[2] > time.time() and latest[1] \
                     and latest[0] != code_uuid:
                 logger.info("接收码已更新，改用最新接收码：%s", latest[0])
-                code_uuid, amount = latest
+                code_uuid, amount = latest[0], latest[1]
             # 保证自流程开始至少 2 秒后再发送，避免游戏 bot 未处理完消息
             elapsed = time.time() - flow_started_at
             if elapsed < 2:
