@@ -1,18 +1,21 @@
-# 小小修仙挂机机器人
+# 小小修仙挂机机器人（已归档）
+
+> **⚠️ 本项目已停止维护并归档。** 后续开发已迁移至基于 llbot 框架的新仓库：[SnowDreamXUE/xiuxian-llbot](https://github.com/SnowDreamXUE/xiuxian-llbot)（Web 版本），新功能、问题修复和支持请前往新仓库。本仓库代码仅作历史参考，不再接受更新。
 
 QQ 群聊游戏「小小修仙」的自动挂机机器人项目。
 
-项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 与 SnowLuma 两个版本曾共享同一套业务目标；NapCat 版因无头协议的官方风控风险已废弃，现由 SnowLuma Web 版作为主维护版本（业务代码迁移自 SnowLuma 版）。
+项目采用纯规则驱动，不依赖 LLM：接收游戏机器人「小小」的回复，解析任务状态，并按照状态自动完成每日任务。NapCat 与 SnowLuma 两个版本曾共享同一套业务目标；NapCat 版因无头协议的官方风控风险已废弃，SnowLuma Web 版曾是主维护版本（业务代码迁移自 SnowLuma 版），现已迁移至 [xiuxian-llbot](https://github.com/SnowDreamXUE/xiuxian-llbot) 并改用 llbot 框架。
 
 ## 版本说明
 
 | 版本 | 适用环境 | 连接方式 | 说明 |
 |---|---|---|---|
-| [SnowLuma Web 版](snowluma-web/README.md) | 宝塔面板 / 云服务器 / 本地 | OneBot v11 正向 WebSocket | **推荐**，网页控制台 + MySQL 配置管理，主维护版本 |
-| [SnowLuma 版](snowluma/README.md) | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | 命令行经典版，功能一致，配置为本地 JSON |
+| [xiuxian-llbot](https://github.com/SnowDreamXUE/xiuxian-llbot) | llbot 框架环境 | llbot 框架接入 | **推荐**，Web 版的后续维护版本，请前往新仓库使用 |
+| [SnowLuma Web 版](snowluma-web/README.md)（已归档） | 宝塔面板 / 云服务器 / 本地 | OneBot v11 正向 WebSocket | 网页控制台 + MySQL 配置管理，已停止维护，由 xiuxian-llbot 接替 |
+| [SnowLuma 版](snowluma/README.md)（已归档） | SnowLuma 所在 VMware 虚拟机 | OneBot v11 正向 WebSocket | 命令行经典版，功能一致，配置为本地 JSON，仅作历史参考 |
 | [NapCat 版](napcat/README.md)（已废弃） | NapCat 所在主机或云服务器 | OneBot v11 正向 WebSocket | NapCat 使用无头协议，易被官方检测风控；已停止更新，仅作历史参考 |
 
-SnowLuma Web 是当前推荐的维护版本：机器人业务行为与 SnowLuma 版完全一致（签到、宗门丹药、宗门任务、悬赏令、秘境探索、双修、游历感悟、灵田收取、晚间查漏、验证码处理、坊市监控和药材自动上架，支持 `default_state` 重启恢复），在此之上增加了带账号登录的网页控制台、MySQL 5.7 配置管理、敏感信息加密、配置版本冲突保护和审计日志。SnowLuma 命令行版继续可用，配置为 `config/ex_*.json`。NapCat 版因风控风险已废弃，不再同步新功能。实际连接地址、消息格式和部署步骤请以对应版本 README 为准。
+SnowLuma Web 版曾是推荐的维护版本：机器人业务行为与 SnowLuma 版完全一致（签到、宗门丹药、宗门任务、悬赏令、秘境探索、双修、游历感悟、灵田收取、晚间查漏、验证码处理、坊市监控和药材自动上架，支持 `default_state` 重启恢复），在此之上增加了带账号登录的网页控制台、MySQL 5.7 配置管理、敏感信息加密、配置版本冲突保护和审计日志。随着 SnowLuma 停止维护，该项目已迁移至 [xiuxian-llbot](https://github.com/SnowDreamXUE/xiuxian-llbot) 并基于 llbot 框架继续开发，本仓库不再更新。本仓库内各版本的实际连接地址、消息格式和部署步骤请以对应版本 README 为准，仅作历史参考。
 
 ## 主要功能
 
@@ -121,7 +124,7 @@ Copy-Item config\ex_config.json config\config.json
 - 修改定时任务：编辑对应版本的 `app/main.py`。
 - 修改 WebSocket 连接、重连、限速或 API 回执：编辑对应版本的底层客户端。
 
-修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。注意：业务行为应保持三个版本一致，改动解析或任务逻辑时优先改 SnowLuma Web 版，再同步到命令行版；NapCat 版已停止同步。
+修改后建议先运行 `python -m compileall -q app`，再使用真实或离线消息进行回放测试。注意：本仓库已归档，后续开发请在 [xiuxian-llbot](https://github.com/SnowDreamXUE/xiuxian-llbot) 仓库进行；以下说明仅适用于本仓库内各版本的历史代码结构。
 
 ## 免责声明
 
